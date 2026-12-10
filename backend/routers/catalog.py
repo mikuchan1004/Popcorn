@@ -196,6 +196,261 @@ def catalog_home():
     return data
 
 
+# ==================================================
+# 영화 제목 검색 함수
+# ==================================================
+def search_movies(
+    keyword: str,
+    page: int = 1,
+    size: int = 24
+):
+    # 페이지 번호 검사
+    if page < 1:
+        raise ValueError("페이지 번호는 1 이상이어야 합니다.")
+
+    # 페이지당 영화 개수 검사
+    if size < 1 or size > 100:
+        raise ValueError("페이지당 개수는 1~100이어야 합니다.")
+    
+    # 1. 검색어 앞뒤 공백 제거
+    keyword = keyword.strip()
+
+    # 2. LIKE 특수문자를 일반 문자로 처리
+    keyword = (
+        keyword.replace("!", "!!")
+               .replace("%", "!%")
+               .replace("_", "!_")
+    )
+
+    # 3. 부분 일치 검색 조건 생성
+    search_word = f"%{keyword}%"
+
+    # 페이지 번호를 기준으로 건너뛸 데이터 개수 계산
+    offset = (page - 1) * size
+
+    # 4. 영화 검색 SQL 작성
+    sql = """
+        SELECT
+            movie_id,
+            title,
+            title_eng,
+            year,
+            grade
+        FROM movies
+        WHERE title LIKE %s ESCAPE '!'
+           OR title_eng LIKE %s ESCAPE '!'
+        ORDER BY year DESC, movie_id DESC
+        LIMIT %s OFFSET %s
+    """
+
+    # 5. SQL에 전달할 검색어 설정
+    params = (
+        search_word,
+        search_word,
+        size,
+        offset
+    )
+
+    # 6. 데이터베이스에서 영화 조회
+    movies = query_all(sql, params)
+
+    # 전체 검색 결과 개수 조회
+    count_sql = """
+        SELECT COUNT(*) AS total
+        FROM movies
+        WHERE title LIKE %s ESCAPE '!'
+            OR title_eng LIKE %s ESCAPE '!'
+    """
+
+    # 검색 조건에 해당하는 전체 영화 개수 가져오기
+    count_row = query_one(
+        count_sql,
+        (search_word, search_word)
+    )
+
+    # 조회된 결과에서 전체 개수 추출
+    total = count_row["total"]
+
+    # 전체 페이지 수 계산
+    total_pages = (total + size - 1) // size
+
+    # 검색된 영화들의 고유 번호 추출
+    movie_ids = [
+        int(movie["movie_id"])
+        for movie in movies
+    ]
+
+    # 기존 공통 함수를 이용하여 장르와 제작 국가 조회
+    genres_map, countries_map = _fetch_movie_meta(movie_ids)
+
+    # 영화별 평점 정보를 저장할 딕셔너리
+    rating_map = {}
+
+    # 검색된 영화가 있을 때만 평점 조회
+    if movie_ids:
+
+        # 영화 개수만큼 SQL 자리표시자 생성
+        placeholders = ", ".join(["%s"] * len(movie_ids))
+
+        # 평균 평점과 평가 건수 조회
+        rating_sql = f"""
+            SELECT
+                movie_id,
+                COUNT(*) AS rating_count,
+                ROUND(AVG(rate), 2) AS rating_avg
+            FROM kmrd_ratings
+            WHERE movie_id IN ({placeholders})
+            GROUP BY movie_id
+        """
+
+        # SQL 실행
+        rating_rows = query_all(
+            rating_sql,
+            tuple(movie_ids)
+        )
+
+        # 영화 번호별로 평점 정보 저장
+        for row in rating_rows:
+            rating_map[int(row["movie_id"])] = row
+
+
+    # 검색된 영화에 평점 정보 연결
+    for movie in movies:
+
+        # 현재 영화의 고유 번호
+        movie_id = int(movie["movie_id"])
+
+        # 해당 영화의 평점 정보 가져오기
+        rating = rating_map.get(movie_id, {})
+
+        # 평가 건수 연결
+        movie["rating_count"] = rating.get(
+            "rating_count", 0
+        )
+
+        # 평균 평점 연결
+        movie["rating_avg"] = rating.get(
+            "rating_avg", None
+        )
+
+
+    # 프런트엔드 영화 카드 형식으로 변환
+    items = [
+        _build_movie_card(
+            movie,
+            genres_map,
+            countries_map
+        )
+        for movie in movies
+    ]
+
+    # 7. 검색 결과 반환
+    return {
+        "source": "KMRD",
+        "items": items,
+        "total": total,
+        "page": page,
+        "page_size": size,
+        "total_pages": total_pages
+    }
+
+# ==================================================
+# 인물 이름 검색 함수
+# ==================================================
+def search_people(
+    keyword: str,
+    page: int = 1,
+    size: int = 24
+):
+    # 페이지 번호 검사
+    if page < 1:
+        raise ValueError("페이지 번호는 1 이상이어야 합니다.")
+
+    # 페이지당 인물 개수 검사
+    if size < 1 or size > 100:
+        raise ValueError("페이지당 개수는 1~100이어야 합니다.")
+    
+    # 검색어 앞뒤 공백 제거
+    keyword = keyword.strip()
+
+    # LIKE 특수문자를 일반 문자로 처리
+    keyword = (
+        keyword.replace("!", "!!")
+               .replace("%", "!%")
+               .replace("_", "!_")
+    )
+
+    # 부분 일치 검색 조건 생성
+    search_word = f"%{keyword}%"
+
+    # 페이지 시작 위치 계산
+    offset = (page - 1) * size
+
+    # 인물 이름 검색 SQL
+    sql = """
+        SELECT
+            people_id,
+            korean,
+            original
+        FROM people
+        WHERE korean LIKE %s ESCAPE '!'
+           OR original LIKE %s ESCAPE '!'
+        ORDER BY korean ASC, people_id ASC
+        LIMIT %s OFFSET %s
+    """
+
+    # SQL에 전달할 값
+    params = (
+        search_word,
+        search_word,
+        size,
+        offset
+    )
+
+    # 데이터베이스에서 인물 조회
+    people = query_all(sql, params)
+
+    # 전체 인물 검색 결과 개수 조회
+    count_sql = """
+        SELECT COUNT(*) AS total
+        FROM people
+        WHERE korean LIKE %s ESCAPE '!'
+           OR original LIKE %s ESCAPE '!'
+    """
+
+    # 전체 검색 결과 조회
+    count_row = query_one(
+        count_sql,
+        (search_word, search_word)
+    )
+
+    # 전체 검색 결과 개수
+    total = int(count_row["total"])
+
+    # 전체 페이지 수 계산
+    total_pages = (total + size - 1) // size
+
+    # 인물 검색 결과 형식 변환
+    items = []
+
+    for person in people:
+
+        items.append({
+            "kmrd_person_id": str(person["people_id"]),
+            "name": person.get("korean") or person.get("original") or "",
+            "original_name": person.get("original") or ""
+        })
+
+    # 최종 인물 검색 결과 반환
+    return {
+        "source": "KMRD",
+        "items": items,
+        "total": total,
+        "page": page,
+        "page_size": size,
+        "total_pages": total_pages
+    }
+
 @router.get("/search", summary="영화·인물 검색 및 장르 필터")
 def catalog_search(
     q: str = Query(default="", description="검색어"),
