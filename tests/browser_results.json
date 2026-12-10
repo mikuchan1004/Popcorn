@@ -1,0 +1,6 @@
+{
+  "attempted": 106,
+  "completed": 0,
+  "reason": "Chromium navigation blocked by environment policy: net::ERR_BLOCKED_BY_ADMINISTRATOR",
+  "alternative": "inline_browser_results.json (direct HTML/CSS/JS injection, not actual URL access)"
+}

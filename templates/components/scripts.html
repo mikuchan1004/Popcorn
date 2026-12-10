@@ -1,0 +1,3 @@
+<!-- [학습] 순서가 중요합니다. 공통 변수 → 화면 함수 → 이벤트 → 초기화 순으로 실행됩니다. -->
+{% for script in common_scripts %}<script src="{{ asset_base }}js/{{ script }}?v=1.0.22"></script>
+{% endfor %}

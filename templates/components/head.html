@@ -1,0 +1,16 @@
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>{{ page_title }}</title>
+<!-- [학습] CSS 원본: static/style.css. 디자인 변경 금지. asset_base는 실행 환경에 따른 주소입니다. -->
+<link rel="stylesheet" id="commonCss" href="{{ asset_base }}style.css?v=1.0.22">
+<script>
+// [학습] Jinja2가 실행 환경에 맞게 경로와 검토 여부를 출력합니다.
+window.popcornAssetBase = {{ asset_base|tojson }};
+window.popcornStaticPreview = {{ static_preview|tojson }};
+if(window.popcornStaticPreview)document.documentElement.classList.add('is-ui-review');
+</script>
+{% if static_preview %}<script src="{{ asset_base }}preview-data.js"></script>{% endif %}
+<script src="{{ asset_base }}js/kmrd-ui.js?v=1.0.22"></script>
+<script>
+// [학습] 기존 검토 iframe 또는 정적 미리보기에서만 검토 이벤트를 설치합니다.
+if(popcornReview){document.documentElement.classList.add('is-ui-review');document.write('<script src="'+window.popcornAssetBase+'js/review-events.js?v=1.0.22">\x3c/script>');}
+</script>
+<script defer src="{{ asset_base }}js/auth-ui.js?v=1.0.22"></script>

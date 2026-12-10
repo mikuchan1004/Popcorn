@@ -1,0 +1,70 @@
+<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>POPCORN | 영화 상세</title>
+<!-- [학습] CSS 원본: static/style.css. 디자인 변경 금지. asset_base는 실행 환경에 따른 주소입니다. -->
+<link rel="stylesheet" id="commonCss" href="./style.css?v=1.0.22">
+<script>
+// [학습] Jinja2가 실행 환경에 맞게 경로와 검토 여부를 출력합니다.
+window.popcornAssetBase = "./";
+window.popcornStaticPreview = true;
+if(window.popcornStaticPreview)document.documentElement.classList.add('is-ui-review');
+</script>
+<script src="./preview-data.js"></script>
+<script src="./js/kmrd-ui.js?v=1.0.22"></script>
+<script>
+// [학습] 기존 검토 iframe 또는 정적 미리보기에서만 검토 이벤트를 설치합니다.
+if(popcornReview){document.documentElement.classList.add('is-ui-review');document.write('<script src="'+window.popcornAssetBase+'js/review-events.js?v=1.0.22">\x3c/script>');}
+</script>
+<script defer src="./js/auth-ui.js?v=1.0.22"></script></head><body data-ui-version="1.0.22" data-screen-id="detail"><div class="site" id="app">
+
+<header class="header"><!-- [안내]
+  로고 및 홈 이동 링크. data-nav와 href의 연결 유지.
+--><a class="brand" data-nav="home" href="./index.html"><svg aria-hidden="true" fill="none" viewbox="0 0 32 34"><path d="M6 12h20l-3 19H9L6 12Z" fill="#FFD34E"></path><path d="M11 13l2 15M17 13v15M23 13l-2 15" stroke="#8D5D19" stroke-width="2"></path><path d="M7 12C1 6 8 2 12 6c-1-7 9-7 10-1 6-3 10 3 4 7" fill="#FFE9A6"></path></svg> POPCORN</a><!-- [안내]
+  상단 메뉴 영역. active는 현재 메뉴 강조 스타일.
+--><nav aria-label="주 메뉴" class="nav"><!-- [안내]
+  화면 이동 링크: home. data-nav와 href는 공통 rewriteLinks()와 연결. 실제 ID/검색 조건을 담은 링크는 팀 연동 시 유지 여부 확인.
+--><a class="" data-nav="home" href="./index.html">홈</a><!-- [안내]
+  화면 이동 링크: genres. data-nav와 href는 공통 rewriteLinks()와 연결. 실제 ID/검색 조건을 담은 링크는 팀 연동 시 유지 여부 확인.
+--><a class="" data-nav="genres" href="./genres.html">영화</a><!-- [안내]
+  화면 이동 링크: ai. data-nav와 href는 공통 rewriteLinks()와 연결. 실제 ID/검색 조건을 담은 링크는 팀 연동 시 유지 여부 확인.
+--><a class="ai" data-nav="ai" href="./ai.html">✦ AI 추천</a><!-- [안내]
+  화면 이동 링크: board. data-nav와 href는 공통 rewriteLinks()와 연결. 실제 ID/검색 조건을 담은 링크는 팀 연동 시 유지 여부 확인.
+--><a class="" data-nav="board" href="./board.html">게시판</a></nav>
+<!-- [안내]
+  공통 영화·인물 검색 폼. data-form=search는 기존 공통 검색 동작 연결용.
+--><form class="search" data-form="search"><!-- [안내]
+  입력/선택 영역 | 콘텐츠, 인물 검색. 입력값은 JS에서 읽어 서버에 전달. 실제 연동 시 name/id를 팀 API 계약에 맞춰 지정.
+--><input aria-label="영화, 인물 검색" placeholder="콘텐츠, 인물 검색"/><!-- [안내]
+  버튼 영역. type=button은 단독 동작, 폼 안 기본 버튼은 제출. 실제 처리 결과는 서버 응답으로 확인.
+--><button class="btn small">검색</button></form>
+<!-- [안내]
+  마이페이지 링크와 프로필 아이콘. data-user-avatar는 공통 JS가 사용.
+--><a aria-label="마이페이지" class="profile iconbtn" data-nav="mypage" href="./mypage.html"><!-- [안내]
+  프로필 사진 출력 영역. 실제 회원별 저장과 공통 아이콘 표시를 구분.
+--><span class="user-avatar" data-user-avatar=""><svg aria-hidden="true" fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="1.8" viewbox="0 0 24 24"><circle cx="12" cy="8" r="4"></circle><path d="M4 21v-2a8 8 0 0 1 16 0v2"></path></svg></span></a></header>
+<!-- [안내]
+  본문 시작 | 영화 상세. 포스터, 줄거리, 예고편, 출연진, 평점. 주의: 아래 HTML은 초기 로딩용이며 실제 본문은 kmrd-ui.js의 paint()에서 다시 생성됨. 카드/줄거리/목록 디자인 변경은 해당 템플릿을 수정.
+--><main class="container stack"><!-- [안내]
+  초기 로딩 안내. 실제 조회 결과는 kmrd-ui.js가 main 전체를 교체해 출력.
+--><div class="panel muted" role="status">영화 정보를 불러오는 중입니다.</div></main>
+<!-- [안내]
+  공통 하단 링크 및 API 출처 고지. 필수 출처/라이선스 문구 유지.
+--><footer class="footer"><b class="gold">POPCORN</b><!-- [안내]
+  화면 이동 링크: notices. data-nav와 href는 공통 rewriteLinks()와 연결. 실제 ID/검색 조건을 담은 링크는 팀 연동 시 유지 여부 확인.
+--><a class="" data-nav="notices" href="./notices.html">공지사항</a><!-- [안내]
+  화면 이동 링크: support. data-nav와 href는 공통 rewriteLinks()와 연결. 실제 ID/검색 조건을 담은 링크는 팀 연동 시 유지 여부 확인.
+--><a class="" data-nav="support" href="./support.html">고객지원</a><a class="" data-nav="board" href="./board.html">자유게시판</a><!-- [안내]
+  화면 이동 링크: admin. data-nav와 href는 공통 rewriteLinks()와 연결. 실제 ID/검색 조건을 담은 링크는 팀 연동 시 유지 여부 확인.
+  data-review-only: 일반 화면에서는 숨겨지는 검토 전용 요소. 실제 데이터/실제 버튼에 무심코 붙이지 말 것.
+--><a class="" data-nav="admin" data-review-only="" href="./admin.html">관리자 시안</a><span class="spacer"></span>© 2026 POPCORN · This product uses the TMDB API but is not endorsed or certified by TMDB. · <a href="https://www.omdbapi.com/" rel="noopener noreferrer" target="_blank">OMDb</a> (CC BY-NC 4.0)</footer>
+</div>
+<!-- [학습] 순서가 중요합니다. 공통 변수 → 화면 함수 → 이벤트 → 초기화 순으로 실행됩니다. -->
+<script src="./js/01-data-api.js?v=1.0.22"></script>
+<script src="./js/02-ui-components.js?v=1.0.22"></script>
+<script src="./js/03-profile.js?v=1.0.22"></script>
+<script src="./js/04-movie-person.js?v=1.0.22"></script>
+<script src="./js/05-legacy-pages.js?v=1.0.22"></script>
+<script src="./js/06-navigation.js?v=1.0.22"></script>
+<script src="./js/07-responsive.js?v=1.0.22"></script>
+<script src="./js/08-popup.js?v=1.0.22"></script>
+<script src="./js/09-start.js?v=1.0.22"></script>
+
+</body></html>

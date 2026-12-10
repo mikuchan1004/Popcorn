@@ -1,0 +1,40 @@
+{% extends 'base.html' %}
+{#
+[백엔드 학습 안내]
+파일 안내 | withdraw-confirm.html — 회원탈퇴 본인 확인
+  화면 역할: 아이디·비밀번호 입력, 최종 확인 팝업
+  수정 위치: auth-ui.js의 data-auth-form=withdraw-confirm 처리; AUTH_INTEGRATION.md
+  DB/백엔드: users, user_status. 실제 탈퇴 및 세션 폐기는 팀 인증 구현.
+  이 주석은 화면에 보이지 않습니다. VS Code Ctrl+F로 [안내]를 검색하세요.
+  class는 CSS 연결, id/name/data-*는 JS/API 연결에 사용될 수 있어 임의 변경하지 마세요.
+1. 이 파일은 화면의 본문만 담당합니다. base.html이 헤더와 푸터를 붙입니다.
+2. class는 디자인, id/name/data-*는 이벤트와 데이터 연결용입니다. 기존 값은 유지하세요.
+3. 기존 JS가 main을 다시 그리는 페이지는 kmrd-ui.js의 paint()와 load()를 확인합니다.
+4. 실제 서버 API를 직접 구현한 다음 예시 데이터와 실제 데이터를 구분하여 연결합니다.
+5. 팀이 main을 직접 렌더링할 때에만 data-backend-owned 적용을 검토합니다.
+#}
+{% block content %}
+<!-- [안내]
+  본문 시작 | 회원탈퇴 본인 확인. 아이디·비밀번호 입력, 최종 확인 팝업. 페이지의 주요 화면 수정 영역. 실제 데이터 출력 및 제출 JS를 이 영역에 연결.
+--><main class="auth">
+<section class="panel"><a class="brand" data-nav="home" href="{{ asset_base }}index.html"><svg aria-hidden="true" fill="none" viewbox="0 0 32 34"><path d="M6 12h20l-3 19H9L6 12Z" fill="#FFD34E"></path><path d="M11 13l2 15M17 13v15M23 13l-2 15" stroke="#8D5D19" stroke-width="2"></path><path d="M7 12C1 6 8 2 12 6c-1-7 9-7 10-1 6-3 10 3 4 7" fill="#FFE9A6"></path></svg> POPCORN</a><!-- [안내]
+  화면에 보이는 제목. 표시 문구 수정 가능.
+--><h1>회원탈퇴</h1><p class="muted">본인 확인 후 탈퇴를 진행합니다.</p>
+<!-- [안내]
+  실제 인증 연동용 폼: withdraw-confirm. auth-ui.js가 제출·검증·팝업을 처리. 필드 name과 data-auth-form 유지.
+--><form class="form" data-auth-form="withdraw-confirm" method="post" novalidate=""><div class="field"><label for="auth-username">아이디</label><!-- [안내]
+  입력/선택 영역 | 아이디 입력. 로그인 아이디. 회원가입/로그인 API 계약의 username 이름을 유지.
+--><input autocomplete="username" id="auth-username" name="username" placeholder="아이디 입력" type="text" value=""/></div><div class="field"><label for="auth-password">비밀번호</label><!-- [안내]
+  입력/선택 영역 | 비밀번호 입력. 비밀번호. type=password 유지, 서버에서 해시/검증하며 로그·평문 저장 금지.
+--><input autocomplete="current-password" id="auth-password" name="password" placeholder="비밀번호 입력" type="password" value=""/></div><!-- [안내]
+  버튼 영역. type=button은 단독 동작, 폼 안 기본 버튼은 제출. 실제 처리 결과는 서버 응답으로 확인.
+--><button class="btn danger">탈퇴하기</button><!-- [안내]
+  화면 이동 링크: mypage. data-nav와 href는 공통 rewriteLinks()와 연결. 실제 ID/검색 조건을 담은 링크는 팀 연동 시 유지 여부 확인.
+--><a class="btn secondary" data-nav="mypage" href="{{ asset_base }}mypage.html">취소하기</a></form>
+</section>
+</main>
+<!-- [안내]
+  공통 하단 링크 및 API 출처 고지. 필수 출처/라이선스 문구 유지.
+-->{% endblock %}
+{% block overlay %}
+{% endblock %}

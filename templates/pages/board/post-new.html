@@ -1,0 +1,40 @@
+{% extends 'base.html' %}
+{#
+[백엔드 학습 안내]
+파일 안내 | post-new.html — 게시글 작성
+  화면 역할: 제목·내용·이미지 첨부, 등록 버튼
+  수정 위치: form[data-form=post]의 입력과 제출; 신규 게시판 API 연결
+  DB/백엔드: posts. 회원 ID는 세션에서 얻고 첨부 저장·검증은 팀 구현.
+  이 주석은 화면에 보이지 않습니다. VS Code Ctrl+F로 [안내]를 검색하세요.
+  class는 CSS 연결, id/name/data-*는 JS/API 연결에 사용될 수 있어 임의 변경하지 마세요.
+1. 이 파일은 화면의 본문만 담당합니다. base.html이 헤더와 푸터를 붙입니다.
+2. class는 디자인, id/name/data-*는 이벤트와 데이터 연결용입니다. 기존 값은 유지하세요.
+3. 기존 JS가 main을 다시 그리는 페이지는 kmrd-ui.js의 paint()와 load()를 확인합니다.
+4. 실제 서버 API를 직접 구현한 다음 예시 데이터와 실제 데이터를 구분하여 연결합니다.
+5. 팀이 main을 직접 렌더링할 때에만 data-backend-owned 적용을 검토합니다.
+#}
+{% block content %}
+<!-- [안내]
+  본문 시작 | 게시글 작성. 제목·내용·이미지 첨부, 등록 버튼. 페이지의 주요 화면 수정 영역. 실제 데이터 출력 및 제출 JS를 이 영역에 연결.
+--><main class="container stack"><div><!-- [안내]
+  화면에 보이는 제목. 표시 문구 수정 가능.
+--><h1>게시글 작성</h1></div>
+<section class="panel">
+<!-- [안내]
+  입력/제출 양식: data-form=post. 기존 검토용 처리와 실제 API 저장은 별개. 팀 JS에서 입력값을 모아 fetch로 요청하고 서버 응답 확인. 필요 시 data-backend-owned 사용 및 기존 이벤트 속성 정리.
+--><form class="form" data-form="post"><div class="field"><label>제목</label><!-- [안내]
+  입력/선택 영역 | 제목 입력. 입력값은 JS에서 읽어 서버에 전달. 실제 연동 시 name/id를 팀 API 계약에 맞춰 지정.
+--><input placeholder="제목 입력" type="text" value=""/></div><div class="field full"><label>내용</label><!-- [안내]
+  입력/선택 영역 | 내용을 입력해주세요. 입력값은 JS에서 읽어 서버에 전달. 실제 연동 시 name/id를 팀 API 계약에 맞춰 지정.
+--><textarea placeholder="내용을 입력해주세요"></textarea></div><label class="field">이미지 첨부<!-- [안내]
+  입력/선택 영역 | 입력값. 파일 선택 영역. accept는 선택 안내일 뿐, 서버에서 파일 종류·크기·저장 경로 검증 필요.
+--><input accept="image/*" type="file"/></label><div class="row"><a class="btn secondary" data-nav="board" href="{{ asset_base }}board.html">취소</a><!-- [안내]
+  버튼 영역. type=button은 단독 동작, 폼 안 기본 버튼은 제출. 실제 처리 결과는 서버 응답으로 확인.
+--><button class="btn">올리기</button></div></form>
+</section>
+</main>
+<!-- [안내]
+  공통 하단 링크 및 API 출처 고지. 필수 출처/라이선스 문구 유지.
+-->{% endblock %}
+{% block overlay %}
+{% endblock %}

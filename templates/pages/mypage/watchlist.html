@@ -1,0 +1,66 @@
+{% extends 'base.html' %}
+{#
+[백엔드 학습 안내]
+파일 안내 | watchlist.html — 관심가는 영화
+  화면 역할: 관심 영화 카드와 삭제
+  수정 위치: 본문 카드 영역; 실제 목록 조회 및 삭제 API 연결 필요
+  DB/백엔드: user_movies.is_watchlist, movies. 좋아하는 영화와 상태 구분.
+  이 주석은 화면에 보이지 않습니다. VS Code Ctrl+F로 [안내]를 검색하세요.
+  class는 CSS 연결, id/name/data-*는 JS/API 연결에 사용될 수 있어 임의 변경하지 마세요.
+1. 이 파일은 화면의 본문만 담당합니다. base.html이 헤더와 푸터를 붙입니다.
+2. class는 디자인, id/name/data-*는 이벤트와 데이터 연결용입니다. 기존 값은 유지하세요.
+3. 기존 JS가 main을 다시 그리는 페이지는 kmrd-ui.js의 paint()와 load()를 확인합니다.
+4. 실제 서버 API를 직접 구현한 다음 예시 데이터와 실제 데이터를 구분하여 연결합니다.
+5. 팀이 main을 직접 렌더링할 때에만 data-backend-owned 적용을 검토합니다.
+#}
+{% block content %}
+<!-- [안내]
+  본문 시작 | 관심가는 영화. 관심 영화 카드와 삭제. 페이지의 주요 화면 수정 영역. 실제 데이터 출력 및 제출 JS를 이 영역에 연결.
+--><main class="container stack"><!-- [안내]
+  마이페이지 공통 좌측 메뉴와 오른쪽 본문 배치. 메뉴와 콘텐츠를 구분해서 수정.
+--><div class="account-layout"><nav class="side panel"><!-- [안내]
+  화면 이동 링크: mypage. data-nav와 href는 공통 rewriteLinks()와 연결. 실제 ID/검색 조건을 담은 링크는 팀 연동 시 유지 여부 확인.
+--><a class="" data-nav="mypage" href="{{ asset_base }}mypage.html">마이페이지</a><!-- [안내]
+  화면 이동 링크: account. data-nav와 href는 공통 rewriteLinks()와 연결. 실제 ID/검색 조건을 담은 링크는 팀 연동 시 유지 여부 확인.
+--><a class="" data-nav="account" href="{{ asset_base }}account.html">계정 정보</a><!-- [안내]
+  화면 이동 링크: recommendations. data-nav와 href는 공통 rewriteLinks()와 연결. 실제 ID/검색 조건을 담은 링크는 팀 연동 시 유지 여부 확인.
+--><a class="" data-nav="recommendations" href="{{ asset_base }}recommendations.html">추천 리스트</a><!-- [안내]
+  화면 이동 링크: favorites. data-nav와 href는 공통 rewriteLinks()와 연결. 실제 ID/검색 조건을 담은 링크는 팀 연동 시 유지 여부 확인.
+--><a class="" data-nav="favorites" href="{{ asset_base }}favorites.html">좋아하는 영화</a><!-- [안내]
+  화면 이동 링크: favorite-people. data-nav와 href는 공통 rewriteLinks()와 연결. 실제 ID/검색 조건을 담은 링크는 팀 연동 시 유지 여부 확인.
+--><a class="" data-nav="favorite-people" href="{{ asset_base }}favorite-people.html">좋아하는 배우</a><!-- [안내]
+  화면 이동 링크: watchlist. data-nav와 href는 공통 rewriteLinks()와 연결. 실제 ID/검색 조건을 담은 링크는 팀 연동 시 유지 여부 확인.
+--><a class="active" data-nav="watchlist" href="{{ asset_base }}watchlist.html">관심가는 영화</a><!-- [안내]
+  화면 이동 링크: inquiry-list. data-nav와 href는 공통 rewriteLinks()와 연결. 실제 ID/검색 조건을 담은 링크는 팀 연동 시 유지 여부 확인.
+--><a class="" data-nav="inquiry-list" href="{{ asset_base }}inquiry-list.html">문의 내역</a><!-- [안내]
+  화면 이동 링크: withdraw. data-nav와 href는 공통 rewriteLinks()와 연결. 실제 ID/검색 조건을 담은 링크는 팀 연동 시 유지 여부 확인.
+--><a class="" data-nav="withdraw" href="{{ asset_base }}withdraw.html">회원탈퇴</a></nav><div class="stack"><div><!-- [안내]
+  화면에 보이는 제목. 표시 문구 수정 가능.
+--><h1>관심가는 영화</h1><p class="muted" style="margin-top:8px" data-review-text="영화광님의 관심을 끄는 영화">관심가는 영화</p></div><!-- [안내]
+  카드/목록 배치 영역. 카드 내용과 모바일 열 수는 별도로 관리.
+--><div class="grid movies"><!-- [안내]
+  화면 이동 링크: detail?movie=693134. data-nav와 href는 공통 rewriteLinks()와 연결. 실제 ID/검색 조건을 담은 링크는 팀 연동 시 유지 여부 확인.
+  data-review-only: 일반 화면에서는 숨겨지는 검토 전용 요소. 실제 데이터/실제 버튼에 무심코 붙이지 말 것.
+--><a class="movie" data-nav="detail?movie=693134" data-review-only="" href="{{ asset_base }}detail.html?movie=693134"><!-- [안내]
+  포스터 영역. 실제 이미지 조회는 kmrd-ui.js, 없으면 준비중 표시.
+--><div class="poster" data-artwork="693134" style="--p1:#8d3925;--p2:#efb15d"><b>DUNE II</b><small>POPCORN · MOVIE</small></div><h3>듄: 파트 2</h3><small>2024 · SF <span class="gold">★ 4.0</span></small></a><!-- [안내]
+  화면 이동 링크: detail?movie=872585. data-nav와 href는 공통 rewriteLinks()와 연결. 실제 ID/검색 조건을 담은 링크는 팀 연동 시 유지 여부 확인.
+--><a class="movie" data-nav="detail?movie=872585" data-review-only="" href="{{ asset_base }}detail.html?movie=872585"><div class="poster" data-artwork="872585" style="--p1:#632c1a;--p2:#e66f28"><b>OPPENHEIMER</b><small>POPCORN · MOVIE</small></div><h3>오펜하이머</h3><small>2023 · 드라마 <span class="gold">★ 4.0</span></small></a><!-- [안내]
+  화면 이동 링크: detail?movie=27205. data-nav와 href는 공통 rewriteLinks()와 연결. 실제 ID/검색 조건을 담은 링크는 팀 연동 시 유지 여부 확인.
+--><a class="movie" data-nav="detail?movie=27205" data-review-only="" href="{{ asset_base }}detail.html?movie=27205"><div class="poster" data-artwork="27205" style="--p1:#173a57;--p2:#76a8ba"><b>INCEPTION</b><small>POPCORN · MOVIE</small></div><h3>인셉션</h3><small>2010 · SF <span class="gold">★ 4.0</span></small></a><!-- [안내]
+  화면 이동 링크: detail?movie=157336. data-nav와 href는 공통 rewriteLinks()와 연결. 실제 ID/검색 조건을 담은 링크는 팀 연동 시 유지 여부 확인.
+--><a class="movie" data-nav="detail?movie=157336" data-review-only="" href="{{ asset_base }}detail.html?movie=157336"><div class="poster" data-artwork="157336" style="--p1:#293b51;--p2:#a5bbc5"><b>INTERSTELLAR</b><small>POPCORN · MOVIE</small></div><h3>인터스텔라</h3><small>2014 · SF <span class="gold">★ 4.0</span></small></a><!-- [안내]
+  화면 이동 링크: detail?movie=496243. data-nav와 href는 공통 rewriteLinks()와 연결. 실제 ID/검색 조건을 담은 링크는 팀 연동 시 유지 여부 확인.
+--><a class="movie" data-nav="detail?movie=496243" data-review-only="" href="{{ asset_base }}detail.html?movie=496243"><div class="poster" data-artwork="496243" style="--p1:#32483b;--p2:#a6bb76"><b>PARASITE</b><small>POPCORN · MOVIE</small></div><h3>기생충</h3><small>2019 · 드라마 <span class="gold">★ 4.0</span></small></a><!-- [안내]
+  화면 이동 링크: detail?movie=313369. data-nav와 href는 공통 rewriteLinks()와 연결. 실제 ID/검색 조건을 담은 링크는 팀 연동 시 유지 여부 확인.
+--><a class="movie" data-nav="detail?movie=313369" data-review-only="" href="{{ asset_base }}detail.html?movie=313369"><div class="poster" data-artwork="313369" style="--p1:#433264;--p2:#dc8d97"><b>LA LA LAND</b><small>POPCORN · MOVIE</small></div><h3>라라랜드</h3><small>2016 · 로맨스 <span class="gold">★ 4.0</span></small></a><!-- [안내]
+  화면 이동 링크: detail?movie=286217. data-nav와 href는 공통 rewriteLinks()와 연결. 실제 ID/검색 조건을 담은 링크는 팀 연동 시 유지 여부 확인.
+--><a class="movie" data-nav="detail?movie=286217" data-review-only="" href="{{ asset_base }}detail.html?movie=286217"><div class="poster" data-artwork="286217" style="--p1:#993e25;--p2:#d19b57"><b>THE MARTIAN</b><small>POPCORN · MOVIE</small></div><h3>마션</h3><small>2015 · SF <span class="gold">★ 4.0</span></small></a><!-- [안내]
+  화면 이동 링크: detail?movie=329865. data-nav와 href는 공통 rewriteLinks()와 연결. 실제 ID/검색 조건을 담은 링크는 팀 연동 시 유지 여부 확인.
+--><a class="movie" data-nav="detail?movie=329865" data-review-only="" href="{{ asset_base }}detail.html?movie=329865"><div class="poster" data-artwork="329865" style="--p1:#254344;--p2:#80a4a3"><b>ARRIVAL</b><small>POPCORN · MOVIE</small></div><h3>컨택트</h3><small>2016 · SF <span class="gold">★ 4.0</span></small></a></div></div></div>
+</main>
+<!-- [안내]
+  공통 하단 링크 및 API 출처 고지. 필수 출처/라이선스 문구 유지.
+-->{% endblock %}
+{% block overlay %}
+{% endblock %}

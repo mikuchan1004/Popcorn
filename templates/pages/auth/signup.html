@@ -1,0 +1,78 @@
+{% extends 'base.html' %}
+{#
+[백엔드 학습 안내]
+파일 안내 | signup.html — 회원가입
+  화면 역할: 회원 정보 입력, 중복확인, 비밀번호 조건, 영화·배우 선택, 약관
+  수정 위치: auth-ui.js의 data-auth-form=signup 및 data-auth-pick 처리; AUTH_INTEGRATION.md
+  DB/백엔드: users, user_movies, favorite_people. 회원 등록·중복확인은 팀 DB 연동 필요.
+  이 주석은 화면에 보이지 않습니다. VS Code Ctrl+F로 [안내]를 검색하세요.
+  class는 CSS 연결, id/name/data-*는 JS/API 연결에 사용될 수 있어 임의 변경하지 마세요.
+1. 이 파일은 화면의 본문만 담당합니다. base.html이 헤더와 푸터를 붙입니다.
+2. class는 디자인, id/name/data-*는 이벤트와 데이터 연결용입니다. 기존 값은 유지하세요.
+3. 기존 JS가 main을 다시 그리는 페이지는 kmrd-ui.js의 paint()와 load()를 확인합니다.
+4. 실제 서버 API를 직접 구현한 다음 예시 데이터와 실제 데이터를 구분하여 연결합니다.
+5. 팀이 main을 직접 렌더링할 때에만 data-backend-owned 적용을 검토합니다.
+#}
+{% block content %}
+<!-- [안내]
+  본문 시작 | 회원가입. 회원 정보 입력, 중복확인, 비밀번호 조건, 영화·배우 선택, 약관. 페이지의 주요 화면 수정 영역. 실제 데이터 출력 및 제출 JS를 이 영역에 연결.
+--><main class="auth">
+<section class="panel wide"><a class="brand" data-nav="home" href="{{ asset_base }}index.html"><svg aria-hidden="true" fill="none" viewbox="0 0 32 34"><path d="M6 12h20l-3 19H9L6 12Z" fill="#FFD34E"></path><path d="M11 13l2 15M17 13v15M23 13l-2 15" stroke="#8D5D19" stroke-width="2"></path><path d="M7 12C1 6 8 2 12 6c-1-7 9-7 10-1 6-3 10 3 4 7" fill="#FFE9A6"></path></svg> POPCORN</a><!-- [안내]
+  화면에 보이는 제목. 표시 문구 수정 가능.
+--><h1>회원가입</h1><p class="muted">나의 영화 취향을 만들어보세요.</p>
+<!-- [안내]
+  실제 인증 연동용 폼: signup. auth-ui.js가 제출·검증·팝업을 처리. 필드 name과 data-auth-form 유지.
+--><form class="form two" data-auth-form="signup" method="post" novalidate=""><div class="field"><label for="auth-name">이름</label><!-- [안내]
+  입력/선택 영역 | 이름 입력. 회원 이름. 서버 입력 검증 필요.
+--><input autocomplete="name" id="auth-name" name="name" placeholder="이름 입력" type="text" value=""/></div><div class="field"><label for="auth-email">이메일</label><!-- [안내]
+  입력/선택 영역 | 이메일 입력. 이메일 주소. 클라이언트 형식 검사와 서버 검증 모두 필요.
+--><input autocomplete="email" id="auth-email" name="email" placeholder="이메일 입력" type="email" value=""/></div><div class="field"><label for="auth-username">아이디</label><!-- [안내]
+  입력/선택 영역 | 아이디 입력. 로그인 아이디. 회원가입/로그인 API 계약의 username 이름을 유지.
+--><input autocomplete="username" id="auth-username" name="username" placeholder="아이디 입력" type="text" value=""/><small class="muted">영문·숫자·밑줄 4~20자</small></div><!-- [안내]
+  아이디 중복확인 버튼. auth-ui.js에서 서버 응답으로 사용 가능 여부 확인.
+--><button class="btn secondary" data-auth-check-id="" type="button">아이디 중복확인</button><!-- [안내]
+  아이디 중복확인 상태 표시. 서버 결과 없이는 사용 가능으로 처리하지 않음.
+--><small class="muted full" data-id-status="">아이디 중복확인이 필요합니다.</small><div class="field"><label for="auth-password">비밀번호</label><!-- [안내]
+  입력/선택 영역 | 비밀번호 입력. 비밀번호. type=password 유지, 서버에서 해시/검증하며 로그·평문 저장 금지.
+--><input autocomplete="new-password" id="auth-password" name="password" placeholder="비밀번호 입력" type="password" value=""/><div class="auth-password-rules"><!-- [안내]
+  비밀번호 조건 표시. data-pw-rule은 auth-ui.js의 실시간 조건 검사와 연결.
+--><small data-pw-rule="8~20자">8~20자</small><!-- [안내]
+  비밀번호 조건 표시. data-pw-rule은 auth-ui.js의 실시간 조건 검사와 연결.
+--><small data-pw-rule="영문 포함">영문 포함</small><!-- [안내]
+  비밀번호 조건 표시. data-pw-rule은 auth-ui.js의 실시간 조건 검사와 연결.
+--><small data-pw-rule="숫자 포함">숫자 포함</small><!-- [안내]
+  비밀번호 조건 표시. data-pw-rule은 auth-ui.js의 실시간 조건 검사와 연결.
+--><small data-pw-rule="특수문자 포함">특수문자 포함</small><!-- [안내]
+  비밀번호 조건 표시. data-pw-rule은 auth-ui.js의 실시간 조건 검사와 연결.
+--><small data-pw-rule="공백 사용 불가">공백 사용 불가</small></div></div><div class="field"><label for="auth-password_confirm">비밀번호 확인</label><!-- [안내]
+  입력/선택 영역 | 비밀번호 확인 입력. 비밀번호 재입력. 원래 비밀번호와 일치 여부 확인.
+--><input autocomplete="new-password" id="auth-password_confirm" name="password_confirm" placeholder="비밀번호 확인 입력" type="password" value=""/><!-- [안내]
+  비밀번호 일치 여부 출력. 실제 가입 전 서버에서도 재확인.
+--><small aria-live="polite" class="muted" data-pw-match=""></small></div><div class="field"><label for="auth-nickname">닉네임</label><!-- [안내]
+  입력/선택 영역 | 닉네임 입력. 화면에 표시할 닉네임. 팀 정책에 맞춰 검증.
+--><input autocomplete="nickname" id="auth-nickname" name="nickname" placeholder="닉네임 입력" type="text" value=""/></div><div></div><div class="panel full"><!-- [안내]
+  제목과 버튼을 좌우로 배치하는 레이아웃. 디자인 변경은 style.css의 해당 클래스 확인.
+--><div class="spread"><h3>좋아하는 영화</h3><!-- [안내]
+  회원가입 영화 선택 팝업 버튼. auth-ui.js가 회원가입 입력값을 유지한 채 팝업을 엶.
+--><button class="btn small secondary" data-auth-pick="movies" type="button">정하러가기</button></div><!-- [안내]
+  회원가입 선택 영화/배우 결과 표시 영역. auth-ui.js가 선택 ID와 표시 내용을 관리.
+--><div class="row auth-selected" data-auth-selected="movies"></div></div><div class="panel full"><div class="spread"><h3>좋아하는 배우</h3><!-- [안내]
+  회원가입 배우 선택 팝업 버튼. auth-ui.js가 회원가입 입력값을 유지한 채 팝업을 엶.
+--><button class="btn small secondary" data-auth-pick="people" type="button">정하러가기</button></div><!-- [안내]
+  회원가입 선택 영화/배우 결과 표시 영역. auth-ui.js가 선택 ID와 표시 내용을 관리.
+--><div class="row auth-selected" data-auth-selected="people"></div></div><div class="panel full"><h3>회원가입 관련 규정</h3><!-- [안내]
+  data-review-only: 일반 화면에서는 숨겨지는 검토 전용 요소. 실제 데이터/실제 버튼에 무심코 붙이지 말 것.
+--><p class="muted" data-review-only="">이용약관 및 개인정보 처리방침 표시 영역 (예시)</p><label class="row" style="margin-top:10px"><!-- [안내]
+  입력/선택 영역 | terms. 필수 약관 동의 체크박스. 서버에서도 동의 확인.
+--><input autocomplete="off" id="auth-terms" name="terms" required="" type="checkbox"/> 동의합니다.</label></div><div class="row full"><!-- [안내]
+  버튼 영역. type=button은 단독 동작, 폼 안 기본 버튼은 제출. 실제 처리 결과는 서버 응답으로 확인.
+--><button class="btn">회원가입</button><!-- [안내]
+  화면 이동 링크: login. data-nav와 href는 공통 rewriteLinks()와 연결. 실제 ID/검색 조건을 담은 링크는 팀 연동 시 유지 여부 확인.
+--><a class="btn secondary" data-nav="login" href="{{ asset_base }}login.html">취소</a></div></form>
+</section>
+</main>
+<!-- [안내]
+  공통 하단 링크 및 API 출처 고지. 필수 출처/라이선스 문구 유지.
+-->{% endblock %}
+{% block overlay %}
+{% endblock %}

@@ -1,0 +1,26 @@
+{% extends 'base.html' %}
+{#
+[백엔드 학습 안내]
+파일 안내 | genre.html — 장르별 영화
+  화면 역할: 최대 3개 장르 필터와 결과 목록
+  수정 위치: kmrd-ui.js의 readGenreState(), recordGenreState(), paint(), paging(); routers/search.py
+  DB/백엔드: movie_genres, genres, movies. URL 필터 상태와 뒤로가기 유지.
+  이 주석은 화면에 보이지 않습니다. VS Code Ctrl+F로 [안내]를 검색하세요.
+  class는 CSS 연결, id/name/data-*는 JS/API 연결에 사용될 수 있어 임의 변경하지 마세요.
+1. 이 파일은 화면의 본문만 담당합니다. base.html이 헤더와 푸터를 붙입니다.
+2. class는 디자인, id/name/data-*는 이벤트와 데이터 연결용입니다. 기존 값은 유지하세요.
+3. 기존 JS가 main을 다시 그리는 페이지는 kmrd-ui.js의 paint()와 load()를 확인합니다.
+4. 실제 서버 API를 직접 구현한 다음 예시 데이터와 실제 데이터를 구분하여 연결합니다.
+5. 팀이 main을 직접 렌더링할 때에만 data-backend-owned 적용을 검토합니다.
+#}
+{% block content %}
+<!-- [안내]
+  본문 시작 | 장르별 영화. 최대 3개 장르 필터와 결과 목록. 주의: 아래 HTML은 초기 로딩용이며 실제 본문은 kmrd-ui.js의 paint()에서 다시 생성됨. 카드/줄거리/목록 디자인 변경은 해당 템플릿을 수정.
+--><main class="container stack"><!-- [안내]
+  초기 로딩 안내. 실제 조회 결과는 kmrd-ui.js가 main 전체를 교체해 출력.
+--><div class="panel muted" role="status">영화 정보를 불러오는 중입니다.</div></main>
+<!-- [안내]
+  공통 하단 링크 및 API 출처 고지. 필수 출처/라이선스 문구 유지.
+-->{% endblock %}
+{% block overlay %}
+{% endblock %}

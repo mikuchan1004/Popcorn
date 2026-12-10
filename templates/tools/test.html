@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="ko"><!-- [안내]
+  파일 안내 | test.html — UI 검토 모드
+  화면 역할: 화면 선택, PC·모바일 전환, API 진단, iframe 미리보기
+  수정 위치: toolbar/iframe 및 스크립트의 groups, pageMap, go(), mode(), health()
+  DB/백엔드: 개발 환경 전용. 실제 서비스 인증과 분리 유지.
+  이 주석은 화면에 보이지 않습니다. VS Code Ctrl+F로 [안내]를 검색하세요.
+  class는 CSS 연결, id/name/data-*는 JS/API 연결에 사용될 수 있어 임의 변경하지 마세요.
+--><head><meta charset="utf-8"><!-- [안내]
+  모바일 화면 폭 설정. 반응형 UI를 위해 유지.
+--><meta name="viewport" content="width=device-width,initial-scale=1"><!-- [안내]
+  브라우저 탭에 표시되는 제목. 화면 상단 제목과 별개.
+--><title>POPCORN | UI 테스트</title>
+<!-- [안내]
+  이 페이지 자체의 CSS. 검토 도구/페이지 전용 디자인을 변경할 때 확인.
+--><style>
+
+/* [CSS 안내] 전체 색상과 글꼴의 기본값입니다. 검토 화면에만 적용됩니다. */
+:root{color-scheme:dark;font-family:Pretendard,'Malgun Gothic',system-ui,sans-serif;background:#101116;color:#f5f5f5}
+/* [CSS 안내] 패딩과 테두리를 요소 너비 계산에 포함합니다. */
+*{box-sizing:border-box}
+/* [CSS 안내] 검토 도구 전체를 세로 레이아웃으로 구성합니다. */
+body{margin:0;height:100dvh;display:flex;flex-direction:column}
+/* [CSS 안내] 검토 도구 상단 메뉴와 선택 버튼을 배치합니다. */
+header{background:#22232c;padding:12px 18px;border-bottom:1px solid #383b49;display:flex;flex-wrap:wrap;align-items:center;gap:10px}strong,.version{color:#ffd34e}button,select,a{font:inherit}button,select{background:#151720;color:#f5f5f5;border:1px solid #383b49;border-radius:8px;padding:8px 12px}button{cursor:pointer}button[aria-pressed=true]{background:#ffd34e;color:#101116;font-weight:700}select{max-width:100%}a{color:#bfc1cb}a:focus-visible,button:focus-visible,select:focus-visible{outline:2px solid #ffd34e;outline-offset:2px}.spacer{flex:1}.status{flex-basis:100%;font-size:13px;color:#a5a8b3;overflow-wrap:anywhere}.status b{color:#ffd34e}
+/* [CSS 안내] 미리보기 프레임의 배경, 스크롤, 정렬을 설정합니다. */
+.workspace{flex:1;min-height:0;overflow:auto;background:#090a0e;display:flex;align-items:flex-start;justify-content:center;padding:12px}.workspace.pc{justify-content:flex-start}
+/* [CSS 안내] 실제 페이지를 보여주는 프레임의 크기와 기본 색상입니다. */
+iframe{display:block;border:1px solid #383b49;background:#101116;width:100%;height:100%;flex:none}
+/* [CSS 안내] PC 검토 프레임의 최소 너비입니다. */
+.workspace.pc iframe{min-width:1000px}
+/* [CSS 안내] 모바일 검토 프레임의 최대 너비·높이와 모서리를 설정합니다. */
+.workspace.phone iframe{width:min(390px,100%);height:min(844px,100%);border-radius:14px}details{font-size:12px;color:#a5a8b3;flex-basis:100%}summary{cursor:pointer}#providerResult{white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0}.warn{color:#ff777e}
+/* [CSS 안내] 작은 화면에서 검토 도구 상단 및 프레임 배치를 보정합니다. */
+@media(max-width:650px){header{padding:10px}select{width:100%}.workspace{padding:4px}.spacer{display:none}}
+</style><script>window.popcornAssetBase={{ asset_base|tojson }};window.popcornStaticPreview={{ static_preview|tojson }};</script>{% if static_preview %}<script src="{{ asset_base }}preview-data.js"></script>{% endif %}</head><!-- [안내]
+  화면 시작. data-screen-id는 현재 페이지 구분, data-ui-version은 버전 확인용. 변경하지 않음.
+--><body>
+<header><strong>UI 검토 모드</strong><span id="uiVersion" class="version">UI 확인 중</span><span id="serverVersion" class="version">서버 확인 중</span><!-- [안내]
+  입력/선택 영역 | 화면 선택. 검토용 화면 선택 도구. id는 test.html 스크립트에서 사용.
+--><select id="screenPicker" aria-label="화면 선택"></select><!-- [안내]
+  입력/선택 영역 | 원본 페이지 번호 선택. 검토용 화면 선택 도구. id는 test.html 스크립트에서 사용.
+--><select id="sourcePicker" aria-label="원본 페이지 번호 선택"></select><span class="spacer"></span><!-- [안내]
+  버튼 영역. type=button은 단독 동작, 폼 안 기본 버튼은 제출. 실제 처리 결과는 서버 응답으로 확인.
+--><button id="desktop" aria-pressed="true">PC</button><!-- [안내]
+  버튼 영역. type=button은 단독 동작, 폼 안 기본 버튼은 제출. 실제 처리 결과는 서버 응답으로 확인.
+--><button id="mobile" aria-pressed="false">모바일</button><!-- [안내]
+  버튼 영역. type=button은 단독 동작, 폼 안 기본 버튼은 제출. 실제 처리 결과는 서버 응답으로 확인.
+--><button id="reload">다시 불러오기</button><a id="openPage" href="/" target="_blank" rel="noopener">일반 화면 열기</a><div class="status">TMDB + OMDb · <b id="apiStatus" role="status">서버 확인 중</b> · <span id="imageStatus">이미지 확인 중</span> · <!-- [안내]
+  버튼 영역. type=button은 단독 동작, 폼 안 기본 버튼은 제출. 실제 처리 결과는 서버 응답으로 확인.
+--><button id="providerCheck">API 연결 확인</button> · <a href="{{ asset_base }}page-list.html" target="_blank" rel="noopener">전체 페이지 목록</a></div><details id="diagnostics"><summary>연결 진단 상세</summary><pre id="providerResult">API 연결 확인을 누르면 실제 제공자 조회 결과가 표시됩니다.</pre></details></header>
+<!-- [안내]
+  본문 시작 | UI 검토 모드. 화면 선택, PC·모바일 전환, API 진단, iframe 미리보기. 페이지의 주요 화면 수정 영역. 실제 데이터 출력 및 제출 JS를 이 영역에 연결.
+  UI 검토용 PC/모바일 미리보기 영역. 운영 페이지와 별개.
+--><main id="workspace" class="workspace pc"><!-- [안내]
+  검토용 실제 화면 표시 iframe. id=preview 및 src는 검토 스크립트와 연결.
+--><iframe id="preview" title="POPCORN 실제 페이지 미리보기" src="{{ asset_base }}index.html"></iframe></main>
+<!-- [안내]
+  공통 인라인 JavaScript 시작. 여러 페이지에 중복된 공통 코드이므로 변경 전 팀과 협의. 일반 화면은 검토 이벤트와 분리. 페이지 전용 API는 별도 JS로 연결하는 것을 권장.
+--><script src="{{ asset_base }}js/test-tool.js"></script></body></html>

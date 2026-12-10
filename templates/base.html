@@ -1,0 +1,5 @@
+<!doctype html><html lang="ko"><head>{% include 'components/head.html' %}</head><body data-ui-version="1.0.22" data-screen-id="{{ screen_id }}"><div class="site" id="app">
+{# [학습] include: 공통 헤더/푸터를 삽입합니다. block: 자식 HTML에서 덮어쓰는 구역입니다. #}
+{% if screen_id.startswith('admin') %}{% include 'components/header-admin.html' %}{% else %}{% include 'components/header-normal.html' %}{% endif %}{% block content %}{% endblock %}{% include 'components/footer.html' %}{% block overlay %}{% endblock %}</div>
+{% include 'components/scripts.html' %}
+</body></html>

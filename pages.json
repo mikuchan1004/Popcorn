@@ -1,0 +1,320 @@
+{
+  "account.html": {
+    "template": "pages/mypage/account.html",
+    "screen_id": "account",
+    "page_title": "POPCORN | 계정 정보",
+    "group": "mypage"
+  },
+  "add-movie.html": {
+    "template": "pages/mypage/add-movie.html",
+    "screen_id": "add-movie",
+    "page_title": "POPCORN | 영화 선택 팝업",
+    "group": "mypage"
+  },
+  "add-person.html": {
+    "template": "pages/mypage/add-person.html",
+    "screen_id": "add-person",
+    "page_title": "POPCORN | 배우 선택 팝업",
+    "group": "mypage"
+  },
+  "admin-answer.html": {
+    "template": "pages/admin/admin-answer.html",
+    "screen_id": "admin-answer",
+    "page_title": "POPCORN | 문의 답변 팝업",
+    "group": "admin"
+  },
+  "admin-inquiries.html": {
+    "template": "pages/admin/admin-inquiries.html",
+    "screen_id": "admin-inquiries",
+    "page_title": "POPCORN | 문의 관리",
+    "group": "admin"
+  },
+  "admin-movie-add.html": {
+    "template": "pages/admin/admin-movie-add.html",
+    "screen_id": "admin-movie-add",
+    "page_title": "POPCORN | 영화 추가 팝업",
+    "group": "admin"
+  },
+  "admin-movie-edit.html": {
+    "template": "pages/admin/admin-movie-edit.html",
+    "screen_id": "admin-movie-edit",
+    "page_title": "POPCORN | 영화 관리 팝업",
+    "group": "admin"
+  },
+  "admin-movies.html": {
+    "template": "pages/admin/admin-movies.html",
+    "screen_id": "admin-movies",
+    "page_title": "POPCORN | 영화 DB 관리",
+    "group": "admin"
+  },
+  "admin-notice-detail.html": {
+    "template": "pages/admin/admin-notice-detail.html",
+    "screen_id": "admin-notice-detail",
+    "page_title": "POPCORN | 공지 상세 팝업",
+    "group": "admin"
+  },
+  "admin-notices.html": {
+    "template": "pages/admin/admin-notices.html",
+    "screen_id": "admin-notices",
+    "page_title": "POPCORN | 공지사항 관리",
+    "group": "admin"
+  },
+  "admin-users.html": {
+    "template": "pages/admin/admin-users.html",
+    "screen_id": "admin-users",
+    "page_title": "POPCORN | 회원 관리",
+    "group": "admin"
+  },
+  "admin.html": {
+    "template": "pages/admin/admin.html",
+    "screen_id": "admin",
+    "page_title": "POPCORN | 관리자 대시보드",
+    "group": "admin"
+  },
+  "ai.html": {
+    "template": "pages/ai/ai.html",
+    "screen_id": "ai",
+    "page_title": "POPCORN | AI 추천 채팅",
+    "group": "ai"
+  },
+  "board.html": {
+    "template": "pages/board/board.html",
+    "screen_id": "board",
+    "page_title": "POPCORN | 자유게시판",
+    "group": "board"
+  },
+  "credits.html": {
+    "template": "pages/movies/credits.html",
+    "screen_id": "credits",
+    "page_title": "POPCORN | 출연·제작진 더보기",
+    "group": "movies"
+  },
+  "detail.html": {
+    "template": "pages/movies/detail.html",
+    "screen_id": "detail",
+    "page_title": "POPCORN | 영화 상세",
+    "group": "movies"
+  },
+  "faq.html": {
+    "template": "pages/support/faq.html",
+    "screen_id": "faq",
+    "page_title": "POPCORN | FAQ",
+    "group": "support"
+  },
+  "favorite-people.html": {
+    "template": "pages/mypage/favorite-people.html",
+    "screen_id": "favorite-people",
+    "page_title": "POPCORN | 좋아하는 배우",
+    "group": "mypage"
+  },
+  "favorites.html": {
+    "template": "pages/mypage/favorites.html",
+    "screen_id": "favorites",
+    "page_title": "POPCORN | 좋아하는 영화",
+    "group": "mypage"
+  },
+  "find-id.html": {
+    "template": "pages/auth/find-id.html",
+    "screen_id": "find-id",
+    "page_title": "POPCORN | 아이디 찾기",
+    "group": "auth"
+  },
+  "find-password.html": {
+    "template": "pages/auth/find-password.html",
+    "screen_id": "find-password",
+    "page_title": "POPCORN | 비밀번호 찾기",
+    "group": "auth"
+  },
+  "forbidden.html": {
+    "template": "pages/auth/forbidden.html",
+    "screen_id": "forbidden",
+    "page_title": "POPCORN | 관리자 접근 오류",
+    "group": "auth"
+  },
+  "genre.html": {
+    "template": "pages/movies/genre.html",
+    "screen_id": "genre",
+    "page_title": "POPCORN | 장르별 영화",
+    "group": "movies"
+  },
+  "genres.html": {
+    "template": "pages/movies/genres.html",
+    "screen_id": "genres",
+    "page_title": "POPCORN | 전체 장르",
+    "group": "movies"
+  },
+  "id-error.html": {
+    "template": "pages/auth/id-error.html",
+    "screen_id": "id-error",
+    "page_title": "POPCORN | 아이디 찾기 오류",
+    "group": "auth"
+  },
+  "index.html": {
+    "template": "pages/home/index.html",
+    "screen_id": "home",
+    "page_title": "POPCORN | 메인",
+    "group": "home"
+  },
+  "inquiry-list.html": {
+    "template": "pages/support/inquiry-list.html",
+    "screen_id": "inquiry-list",
+    "page_title": "POPCORN | 문의 내역",
+    "group": "support"
+  },
+  "inquiry.html": {
+    "template": "pages/support/inquiry.html",
+    "screen_id": "inquiry",
+    "page_title": "POPCORN | 문의 작성",
+    "group": "support"
+  },
+  "loading.html": {
+    "template": "pages/home/loading.html",
+    "screen_id": "loading",
+    "page_title": "POPCORN | 메인 로딩",
+    "group": "home"
+  },
+  "login-error.html": {
+    "template": "pages/auth/login-error.html",
+    "screen_id": "login-error",
+    "page_title": "POPCORN | 로그인 오류",
+    "group": "auth"
+  },
+  "login.html": {
+    "template": "pages/auth/login.html",
+    "screen_id": "login",
+    "page_title": "POPCORN | 로그인",
+    "group": "auth"
+  },
+  "movie-info.html": {
+    "template": "pages/movies/movie-info.html",
+    "screen_id": "movie-info",
+    "page_title": "POPCORN | 영화 기본정보",
+    "group": "movies"
+  },
+  "mypage.html": {
+    "template": "pages/mypage/mypage.html",
+    "screen_id": "mypage",
+    "page_title": "POPCORN | 마이페이지",
+    "group": "mypage"
+  },
+  "notices.html": {
+    "template": "pages/support/notices.html",
+    "screen_id": "notices",
+    "page_title": "POPCORN | 공지사항",
+    "group": "support"
+  },
+  "page-list.html": {
+    "template": "tools/page-list.html",
+    "screen_id": "page-list",
+    "page_title": "POPCORN 페이지 목록",
+    "group": "tools"
+  },
+  "password-error.html": {
+    "template": "pages/auth/password-error.html",
+    "screen_id": "password-error",
+    "page_title": "POPCORN | 비밀번호 찾기 오류",
+    "group": "auth"
+  },
+  "person-films.html": {
+    "template": "pages/people/person-films.html",
+    "screen_id": "person-films",
+    "page_title": "POPCORN | 인물 참여 영화",
+    "group": "people"
+  },
+  "person-results.html": {
+    "template": "pages/people/person-results.html",
+    "screen_id": "person-results",
+    "page_title": "POPCORN | 인물 검색 결과",
+    "group": "people"
+  },
+  "post-detail.html": {
+    "template": "pages/board/post-detail.html",
+    "screen_id": "post-detail",
+    "page_title": "POPCORN | 글 상세",
+    "group": "board"
+  },
+  "post-edit.html": {
+    "template": "pages/board/post-edit.html",
+    "screen_id": "post-edit",
+    "page_title": "POPCORN | 글 수정",
+    "group": "board"
+  },
+  "post-error.html": {
+    "template": "pages/board/post-error.html",
+    "screen_id": "post-error",
+    "page_title": "POPCORN | 필수 입력 오류",
+    "group": "board"
+  },
+  "post-new.html": {
+    "template": "pages/board/post-new.html",
+    "screen_id": "post-new",
+    "page_title": "POPCORN | 글 작성",
+    "group": "board"
+  },
+  "post-own.html": {
+    "template": "pages/board/post-own.html",
+    "screen_id": "post-own",
+    "page_title": "POPCORN | 내 글 상세",
+    "group": "board"
+  },
+  "recommendations.html": {
+    "template": "pages/ai/recommendations.html",
+    "screen_id": "recommendations",
+    "page_title": "POPCORN | 추천 채팅 리스트",
+    "group": "ai"
+  },
+  "results.html": {
+    "template": "pages/movies/results.html",
+    "screen_id": "results",
+    "page_title": "POPCORN | 영화 검색 결과",
+    "group": "movies"
+  },
+  "search.html": {
+    "template": "pages/movies/search.html",
+    "screen_id": "search",
+    "page_title": "POPCORN | 검색 홈",
+    "group": "movies"
+  },
+  "signup.html": {
+    "template": "pages/auth/signup.html",
+    "screen_id": "signup",
+    "page_title": "POPCORN | 회원가입",
+    "group": "auth"
+  },
+  "suggestion.html": {
+    "template": "pages/support/suggestion.html",
+    "screen_id": "suggestion",
+    "page_title": "POPCORN | 건의사항 보내기",
+    "group": "support"
+  },
+  "support.html": {
+    "template": "pages/support/support.html",
+    "screen_id": "support",
+    "page_title": "POPCORN | 고객지원",
+    "group": "support"
+  },
+  "test.html": {
+    "template": "tools/test.html",
+    "screen_id": "test",
+    "page_title": "POPCORN | UI 테스트",
+    "group": "tools"
+  },
+  "watchlist.html": {
+    "template": "pages/mypage/watchlist.html",
+    "screen_id": "watchlist",
+    "page_title": "POPCORN | 관심가는 영화",
+    "group": "mypage"
+  },
+  "withdraw-confirm.html": {
+    "template": "pages/auth/withdraw-confirm.html",
+    "screen_id": "withdraw-confirm",
+    "page_title": "POPCORN | 회원탈퇴 본인 확인",
+    "group": "auth"
+  },
+  "withdraw.html": {
+    "template": "pages/auth/withdraw.html",
+    "screen_id": "withdraw",
+    "page_title": "POPCORN | 회원탈퇴 안내",
+    "group": "auth"
+  }
+}

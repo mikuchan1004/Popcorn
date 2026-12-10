@@ -1,0 +1,19 @@
+<header class="header admin-header"><!-- [안내]
+  로고 및 홈 이동 링크. data-nav와 href의 연결 유지.
+--><a class="brand" data-nav="home" href="{{ asset_base }}index.html"><svg aria-hidden="true" fill="none" viewbox="0 0 32 34"><path d="M6 12h20l-3 19H9L6 12Z" fill="#FFD34E"></path><path d="M11 13l2 15M17 13v15M23 13l-2 15" stroke="#8D5D19" stroke-width="2"></path><path d="M7 12C1 6 8 2 12 6c-1-7 9-7 10-1 6-3 10 3 4 7" fill="#FFE9A6"></path></svg> POPCORN</a><!-- [안내]
+  상단 메뉴 영역. active는 현재 메뉴 강조 스타일.
+--><nav aria-label="주 메뉴" class="nav"><!-- [안내]
+  화면 이동 링크: admin. data-nav와 href는 공통 rewriteLinks()와 연결. 실제 ID/검색 조건을 담은 링크는 팀 연동 시 유지 여부 확인.
+--><a class="{{ 'active' if screen_id == 'admin' else '' }}" data-nav="admin" href="{{ asset_base }}admin.html">대시보드</a><!-- [안내]
+  화면 이동 링크: admin-users. data-nav와 href는 공통 rewriteLinks()와 연결. 실제 ID/검색 조건을 담은 링크는 팀 연동 시 유지 여부 확인.
+--><a class="{{ 'active' if screen_id == 'admin-users' else '' }}" data-nav="admin-users" href="{{ asset_base }}admin-users.html">회원관리</a><!-- [안내]
+  화면 이동 링크: admin-movies. data-nav와 href는 공통 rewriteLinks()와 연결. 실제 ID/검색 조건을 담은 링크는 팀 연동 시 유지 여부 확인.
+--><a class="{{ 'active' if screen_id == 'admin-movies' else '' }}" data-nav="admin-movies" href="{{ asset_base }}admin-movies.html">영화 DB 관리</a><!-- [안내]
+  화면 이동 링크: admin-inquiries. data-nav와 href는 공통 rewriteLinks()와 연결. 실제 ID/검색 조건을 담은 링크는 팀 연동 시 유지 여부 확인.
+--><a class="{{ 'active' if screen_id == 'admin-inquiries' else '' }}" data-nav="admin-inquiries" href="{{ asset_base }}admin-inquiries.html">문의관리</a><!-- [안내]
+  화면 이동 링크: admin-notices. data-nav와 href는 공통 rewriteLinks()와 연결. 실제 ID/검색 조건을 담은 링크는 팀 연동 시 유지 여부 확인.
+--><a class="{{ 'active' if screen_id == 'admin-notices' else '' }}" data-nav="admin-notices" href="{{ asset_base }}admin-notices.html">공지사항 관리</a></nav><span class="spacer"></span><!-- [안내]
+  화면 이동 링크: home. data-nav와 href는 공통 rewriteLinks()와 연결. 실제 ID/검색 조건을 담은 링크는 팀 연동 시 유지 여부 확인.
+--><a class="btn secondary small" data-nav="home" href="{{ asset_base }}index.html">메인페이지</a><!-- [안내]
+  화면 이동 링크: login. data-nav와 href는 공통 rewriteLinks()와 연결. 실제 ID/검색 조건을 담은 링크는 팀 연동 시 유지 여부 확인.
+--><a class="btn small" data-nav="login" href="{{ asset_base }}login.html" data-auth-logout>로그아웃</a></header>
