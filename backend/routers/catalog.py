@@ -582,6 +582,25 @@ def get_movie_detail(movie_id: str) -> Optional[Dict[str, Any]]:
     if row is None:
         return None
 
+    genres_map, contries_map = _fetch_movie_meta([numeric_id])
+    genres = genres_map.get(numeric_id, [])
+    contries = contries_map.get(numeric_id, [])
+
+    rating_sql = '''
+        select
+            count(*) as rating_count,
+            round(avg(rate), 2) as rating_avg
+        from kmrd_ratings
+        where moive_id = %s
+    '''
+    rating_row = query_one(rating_sql, (numeric_id)) or {}
+    rating_count = int(rating_row.get('rating_count') or 0)
+    rating_average = (
+        float(rating_row['rating_avg'])
+        if rating_row.get('rating_avg') is not None
+        else None
+    )
+
     return {
         "source" : "KMRD",
         "kmrd_movie_id" : str(row["movie_id"]),
@@ -590,10 +609,10 @@ def get_movie_detail(movie_id: str) -> Optional[Dict[str, Any]]:
         "year" : str(row['year']) if row.get('year') is not None else "",
         "grade" : row.get('grade') or "",
         "overview" : "",
-        "genres" : [],
-        "contries" : [],
-        "rating_count" : 0,
-        "rating_average" : None,
+        "genres" : genres,
+        "contries" : contries,
+        "rating_count" : rating_count,
+        "rating_average" : rating_average,
         "people" : [],
         "trailers" : [],
     }
