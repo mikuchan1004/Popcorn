@@ -5,22 +5,579 @@
 관리자 대시보드, 영화 등록/수정, 회원 관리, 문의 답변 기능을 구현하는 곳입니다.
 [주의] 실제 구현 시 반드시 로그인 세션과 관리자(admin) 권한을 먼저 검사하세요!
 """
-from fastapi import APIRouter
-from backend.routers.common import not_ready
+from typing import Optional
+from fastapi import APIRouter, HTTPException, Query, Request
+from pydantic import BaseModel
+
+from backend.db import get_db_connection,  query_all, query_one
+from backend.routers.auth import get_current_user
 
 router = APIRouter(prefix="/api/admin", tags=["06. 관리자 (Admin)"])
 
 
+def require_admin(request: Request) -> dict:
+    user = get_current_user(request)
+    role = str(user.get("role") or "").strip().lower()
+    if role != "admin":
+        raise HTTPException(
+            status_code=403,
+            detail="관리자 권한이 필요한 요청입니다.",
+        )
+    return user
+
+
 @router.get("/summary", summary="관리자 대시보드 요약")
-def admin_summary():
-    return not_ready("backend/routers/admin.py", "관리자 대시보드 요약")
+def admin_summary(request: Request):
+    require_admin(request)
+
+    users_row = query_one(
+        """
+        SELECT
+            COUNT(*) AS total_users,
+            SUM(CASE WHEN user_status_id = 3 THEN 1 ELSE 0 END) AS suspended_users
+        FROM users
+        """
+    ) or {}
+    inquiries_row = query_one(
+        """
+        SELECT
+            COUNT(*) AS total_inquiries,
+            SUM(
+                CASE
+                    WHEN inquiry_status_id <> 2 AND (answer IS NULL OR TRIM(answer) = '')
+                    THEN 1 ELSE 0
+                END
+            ) AS pending_inquiries
+        FROM inquiries
+        """
+    ) or {}
+    notices_row = query_one("SELECT COUNT(*) AS total_notices FROM notices") or {}
+    posts_row = query_one("SELECT COUNT(*) AS total_posts FROM posts") or {}
+
+    return {
+        "total_users": int(users_row.get("total_users") or 0),
+        "suspended_users": int(users_row.get("suspended_users") or 0),
+        "total_inquiries": int(inquiries_row.get("total_inquiries") or 0),
+        "pending_inquiries": int(inquiries_row.get("pending_inquiries") or 0),
+        "total_notices": int(notices_row.get("total_notices") or 0),
+        "total_posts": int(posts_row.get("total_posts") or 0),
+    }
+
+
+STATUS_FILTER_MAP = {
+    "1": 1,
+    "active": 1,
+    "normal": 1,
+    "정상": 1,
+    "2": 2,
+    "warned": 2,
+    "warning": 2,
+    "경고": 2,
+    "3": 3,
+    "suspended": 3,
+    "정지": 3,
+}
 
 
 @router.get("/users", summary="회원 목록 조회")
-def admin_users():
-    return not_ready("backend/routers/admin.py", "회원 목록 조회")
+def admin_users(
+    request: Request,
+    page: int = Query(default=1, ge=1),
+    size: int = Query(default=20, ge=1, le=100),
+    q: Optional[str] = Query(default=None),
+    status: Optional[str] = Query(default=None),
+):
+    require_admin(request)
+
+    raw_page = page.default if hasattr(page, "default") else page
+    raw_size = size.default if hasattr(size, "default") else size
+    raw_q = q.default if hasattr(q, "default") else q
+    raw_status = status.default if hasattr(status, "default") else status
+
+    page_num = max(1, int(raw_page or 1))
+    size_num = min(100, max(1, int(raw_size or 20)))
+    keyword = (raw_q or "").strip()
+    status_key = (raw_status or "").strip().lower()
+
+    conditions = []
+    params = []
+
+    if status_key and status_key not in ("all", "전체"):
+        mapped_status_id = STATUS_FILTER_MAP.get(status_key)
+        if mapped_status_id is None:
+            raise HTTPException(
+                status_code=422,
+                detail="지원하지 않는 회원 상태 필터입니다.",
+            )
+        conditions.append("u.user_status_id = %s")
+        params.append(mapped_status_id)
+
+    if keyword:
+        escaped = (
+            keyword.replace("\\", "\\\\")
+            .replace("%", "\\%")
+            .replace("_", "\\_")
+        )
+        like_val = f"%{escaped}%"
+        conditions.append(
+            "(u.login_id LIKE %s ESCAPE '\\\\' OR u.name LIKE %s ESCAPE '\\\\' "
+            "OR u.nickname LIKE %s ESCAPE '\\\\' OR u.email LIKE %s ESCAPE '\\\\')"
+        )
+        params.extend([like_val, like_val, like_val, like_val])
+
+    where_sql = (" WHERE " + " AND ".join(conditions)) if conditions else ""
+
+    total_row = query_one(
+        f"SELECT COUNT(*) AS cnt FROM users u{where_sql}",
+        tuple(params),
+    ) or {}
+    total = int(total_row.get("cnt") or 0)
+
+    offset = (page_num - 1) * size_num
+    rows = query_all(
+        f"""
+        SELECT
+            u.user_id,
+            u.login_id,
+            u.name,
+            u.email,
+            u.nickname,
+            u.role,
+            u.user_status_id,
+            COALESCE(us.status_name, '') AS status_name,
+            u.warning_count,
+            u.created_at
+        FROM users u
+        LEFT JOIN user_status us ON u.user_status_id = us.user_status_id
+        {where_sql}
+        ORDER BY u.user_id DESC
+        LIMIT %s OFFSET %s
+        """,
+        tuple(params + [size_num, offset]),
+    )
+
+    items = []
+    for row in rows:
+        created_at = row.get("created_at")
+        items.append(
+            {
+                "user_id": int(row["user_id"]),
+                "username": row.get("login_id") or "",
+                "login_id": row.get("login_id") or "",
+                "name": row.get("name") or "",
+                "email": row.get("email") or "",
+                "nickname": row.get("nickname") or "",
+                "role": row.get("role") or "member",
+                "user_status_id": int(row.get("user_status_id") or 1),
+                "status_name": row.get("status_name") or "",
+                "warning_count": int(row.get("warning_count") or 0),
+                "created_at": (
+                    created_at.isoformat(sep=" ", timespec="seconds")
+                    if hasattr(created_at, "isoformat")
+                    else str(created_at or "")
+                ),
+            }
+        )
+
+    return {
+        "items": items,
+        "total": total,
+        "page": page_num,
+        "size": size_num,
+    }
+
+INQUIRY_STATUS_FILTER_MAP = {
+    "1": 1,
+    "pending": 1,
+    "waiting": 1,
+    "답변 대기": 1,
+    "미답변": 1,
+    "2": 2,
+    "answered": 2,
+    "done": 2,
+    "답변 완료": 2,
+    "완료": 2,
+}
 
 
 @router.get("/inquiries", summary="전체 문의 목록 조회")
-def admin_inquiries():
-    return not_ready("backend/routers/admin.py", "전체 문의 목록")
+def admin_inquiries(
+    request: Request,
+    page: int = Query(default=1, ge=1),
+    size: int = Query(default=20, ge=1, le=100),
+    q: Optional[str] = Query(default=None),
+    status: Optional[str] = Query(default=None),
+):
+    require_admin(request)
+
+    raw_page = page.default if hasattr(page, "default") else page
+    raw_size = size.default if hasattr(size, "default") else size
+    raw_q = q.default if hasattr(q, "default") else q
+    raw_status = status.default if hasattr(status, "default") else status
+
+    page_num = max(1, int(raw_page or 1))
+    size_num = min(100, max(1, int(raw_size or 20)))
+    keyword = (raw_q or "").strip()
+    status_key = (raw_status or "").strip().lower()
+
+    conditions = []
+    params = []
+
+    if status_key and status_key not in ("all", "전체"):
+        mapped_status_id = INQUIRY_STATUS_FILTER_MAP.get(status_key)
+        if mapped_status_id is None:
+            raise HTTPException(
+                status_code=422,
+                detail="지원하지 않는 문의 상태 필터입니다.",
+            )
+        conditions.append("i.inquiry_status_id = %s")
+        params.append(mapped_status_id)
+
+    if keyword:
+        escaped = (
+            keyword.replace("\\", "\\\\")
+            .replace("%", "\\%")
+            .replace("_", "\\_")
+        )
+        like_val = f"%{escaped}%"
+        conditions.append(
+            "(i.title LIKE %s ESCAPE '\\\\' OR i.content LIKE %s ESCAPE '\\\\' "
+            "OR i.category LIKE %s ESCAPE '\\\\' OR u.login_id LIKE %s ESCAPE '\\\\' "
+            "OR u.nickname LIKE %s ESCAPE '\\\\')"
+        )
+        params.extend([like_val, like_val, like_val, like_val, like_val])
+
+    where_sql = (" WHERE " + " AND ".join(conditions)) if conditions else ""
+
+    total_row = query_one(
+        f"""
+        SELECT COUNT(*) AS cnt
+        FROM inquiries i
+        LEFT JOIN users u ON i.user_id = u.user_id
+        {where_sql}
+        """,
+        tuple(params),
+    ) or {}
+    total = int(total_row.get("cnt") or 0)
+
+    offset = (page_num - 1) * size_num
+    rows = query_all(
+        f"""
+        SELECT
+            i.inquiry_id,
+            i.user_id,
+            COALESCE(u.login_id, '') AS username,
+            COALESCE(u.nickname, u.login_id, '') AS nickname,
+            i.category,
+            i.title,
+            i.content,
+            i.answer,
+            i.admin_id,
+            i.inquiry_status_id,
+            COALESCE(s.status_name, '답변 대기') AS status_name,
+            i.created_at,
+            i.answered_at
+        FROM inquiries i
+        LEFT JOIN users u ON i.user_id = u.user_id
+        LEFT JOIN inquiry_status s ON i.inquiry_status_id = s.inquiry_status_id
+        {where_sql}
+        ORDER BY i.created_at DESC, i.inquiry_id DESC
+        LIMIT %s OFFSET %s
+        """,
+        tuple(params + [size_num, offset]),
+    )
+
+    items = []
+    for row in rows:
+        created_at = row.get("created_at")
+        answered_at = row.get("answered_at")
+        items.append(
+            {
+                "id": int(row["inquiry_id"]),
+                "inquiry_id": int(row["inquiry_id"]),
+                "user_id": int(row["user_id"]),
+                "username": row.get("username") or "",
+                "nickname": row.get("nickname") or "",
+                "category": row.get("category") or "",
+                "title": row.get("title") or "",
+                "content": row.get("content") or "",
+                "answer": row.get("answer") or "",
+                "admin_id": int(row["admin_id"]) if row.get("admin_id") is not None else None,
+                "inquiry_status_id": int(row.get("inquiry_status_id") or 1),
+                "status_name": row.get("status_name") or "답변 대기",
+                "created_at": (
+                    created_at.isoformat(sep=" ", timespec="seconds")
+                    if hasattr(created_at, "isoformat")
+                    else str(created_at or "")
+                ),
+                "answered_at": (
+                    answered_at.isoformat(sep=" ", timespec="seconds")
+                    if hasattr(answered_at, "isoformat") and answered_at is not None
+                    else ""
+                ),
+            }
+        )
+
+    return {
+        "items": items,
+        "total": total,
+        "page": page_num,
+        "size": size_num,
+    }
+
+class InquiryAnswerRequest(BaseModel):
+    answer: str
+
+
+@router.post("/inquiries/{inquiry_id}/answer", summary="1:1 문의 답변 등록/수정")
+def answer_inquiry(inquiry_id: int, body: InquiryAnswerRequest, request: Request):
+    admin_user = require_admin(request)
+    admin_id = int(admin_user["user_id"])
+
+    if inquiry_id < 1:
+        raise HTTPException(
+            status_code=400,
+            detail="문의 ID는 1 이상의 정수여야 합니다.",
+        )
+
+    answer_text = (body.answer or "").strip()
+    if not answer_text or len(answer_text) > 10000:
+        raise HTTPException(
+            status_code=422,
+            detail="답변 내용은 1자 이상 10000자 이하로 입력해 주세요.",
+        )
+
+    existing = query_one(
+        "SELECT inquiry_id FROM inquiries WHERE inquiry_id = %s",
+        (inquiry_id,),
+    )
+    if existing is None:
+        raise HTTPException(
+            status_code=404,
+            detail="해당 문의를 찾을 수 없습니다.",
+        )
+
+    with get_db_connection() as conn:
+        try:
+            with conn.cursor() as cursor:
+                cursor.execute(
+                    """
+                    UPDATE inquiries
+                    SET
+                        answer = %s,
+                        admin_id = %s,
+                        inquiry_status_id = 2,
+                        answered_at = CURRENT_TIMESTAMP()
+                    WHERE inquiry_id = %s
+                    """,
+                    (answer_text, admin_id, inquiry_id),
+                )
+            conn.commit()
+        except Exception:
+            conn.rollback()
+            raise
+
+    return {
+        "ok": True,
+        "id": inquiry_id,
+        "inquiry_id": inquiry_id,
+        "admin_id": admin_id,
+        "answer": answer_text,
+        "inquiry_status_id": 2,
+        "status_name": "답변 완료",
+    }
+
+class UserStatusUpdateRequest(BaseModel):
+    action: str
+
+
+@router.post("/users/{user_id}/status", summary="회원 경고·상태·권한 관리")
+def update_user_status(user_id: int, body: UserStatusUpdateRequest, request: Request):
+    admin_user = require_admin(request)
+    actor_id = int(admin_user["user_id"])
+
+    if user_id < 1:
+        raise HTTPException(
+            status_code=400,
+            detail="회원 ID는 1 이상의 정수여야 합니다.",
+        )
+
+    action = (body.action or "").strip().lower()
+    allowed_actions = {
+        "warn",
+        "unwarn",
+        "suspend",
+        "unsuspend",
+        "promote_admin",
+        "demote_member",
+    }
+    if action not in allowed_actions:
+        raise HTTPException(
+            status_code=422,
+            detail="지원하지 않는 회원 관리 액션입니다.",
+        )
+
+    target = query_one(
+        """
+        SELECT user_id, login_id, role, user_status_id, warning_count
+        FROM users
+        WHERE user_id = %s
+        """,
+        (user_id,),
+    )
+    if target is None:
+        raise HTTPException(
+            status_code=404,
+            detail="해당 회원을 찾을 수 없습니다.",
+        )
+
+    if action in ("suspend", "demote_member") and actor_id == user_id:
+        raise HTTPException(
+            status_code=400,
+            detail="자기 자신의 계정을 정지하거나 관리자 권한을 해제할 수 없습니다.",
+        )
+
+    role = str(target.get("role") or "member").strip().lower()
+    status_id = int(target.get("user_status_id") or 1)
+    warning_count = max(0, int(target.get("warning_count") or 0))
+
+    if action == "warn":
+        warning_count += 1
+        if warning_count >= 10:
+            status_id = 3
+        elif status_id != 3:
+            status_id = 2
+    elif action == "unwarn":
+        warning_count = max(0, warning_count - 1)
+        if warning_count == 0 and status_id == 2:
+            status_id = 1
+    elif action == "suspend":
+        status_id = 3
+    elif action == "unsuspend":
+        status_id = 2 if warning_count > 0 else 1
+    elif action == "promote_admin":
+        role = "admin"
+    elif action == "demote_member":
+        role = "member"
+
+    with get_db_connection() as conn:
+        try:
+            with conn.cursor() as cursor:
+                cursor.execute(
+                    """
+                    UPDATE users
+                    SET
+                        role = %s,
+                        user_status_id = %s,
+                        warning_count = %s
+                    WHERE user_id = %s
+                    """,
+                    (role, status_id, warning_count, user_id),
+                )
+            conn.commit()
+        except Exception:
+            conn.rollback()
+            raise
+
+    status_row = query_one(
+        "SELECT status_name FROM user_status WHERE user_status_id = %s",
+        (status_id,),
+    ) or {}
+
+    return {
+        "ok": True,
+        "user_id": user_id,
+        "role": role,
+        "user_status_id": status_id,
+        "status_name": status_row.get("status_name") or "",
+        "warning_count": warning_count,
+    }
+
+class NoticeCreateRequest(BaseModel):
+    title: str
+    content: str
+
+
+@router.post("/notices", summary="공지사항 등록")
+def create_admin_notice(body: NoticeCreateRequest, request: Request):
+    admin_user = require_admin(request)
+    admin_id = int(admin_user["user_id"])
+
+    title = (body.title or "").strip()
+    content = (body.content or "").strip()
+
+    if not title or len(title) > 255:
+        raise HTTPException(
+            status_code=422,
+            detail="공지 제목은 1자 이상 255자 이하로 입력해 주세요.",
+        )
+    if not content or len(content) > 20000:
+        raise HTTPException(
+            status_code=422,
+            detail="공지 내용은 1자 이상 20000자 이하로 입력해 주세요.",
+        )
+
+    with get_db_connection() as conn:
+        try:
+            with conn.cursor() as cursor:
+                cursor.execute(
+                    """
+                    INSERT INTO notices (user_id, title, content, view_count)
+                    VALUES (%s, %s, %s, 0)
+                    """,
+                    (admin_id, title, content),
+                )
+                notice_id = int(cursor.lastrowid)
+            conn.commit()
+        except Exception:
+            conn.rollback()
+            raise
+
+    return {
+        "ok": True,
+        "id": notice_id,
+        "notice_id": notice_id,
+        "user_id": admin_id,
+        "title": title,
+        "content": content,
+    }
+
+
+@router.delete("/notices/{notice_id}", summary="공지사항 삭제")
+def delete_admin_notice(notice_id: int, request: Request):
+    require_admin(request)
+
+    if notice_id < 1:
+        raise HTTPException(
+            status_code=400,
+            detail="공지 ID는 1 이상의 정수여야 합니다.",
+        )
+
+    existing = query_one(
+        "SELECT notice_id FROM notices WHERE notice_id = %s",
+        (notice_id,),
+    )
+    if existing is None:
+        raise HTTPException(
+            status_code=404,
+            detail="해당 공지사항을 찾을 수 없습니다.",
+        )
+
+    with get_db_connection() as conn:
+        try:
+            with conn.cursor() as cursor:
+                cursor.execute(
+                    "DELETE FROM notices WHERE notice_id = %s",
+                    (notice_id,),
+                )
+            conn.commit()
+        except Exception:
+            conn.rollback()
+            raise
+
+    return {
+        "ok": True,
+        "id": notice_id,
+        "notice_id": notice_id,
+        "deleted": True,
+    }
