@@ -601,6 +601,43 @@ def get_movie_detail(movie_id: str) -> Optional[Dict[str, Any]]:
         else None
     )
 
+    cast_sql = '''
+        select
+            c.people_id,
+            p.korean,
+            p.original,
+            c.cast_order,
+            c.`leading`,
+            c.role
+        from castings c
+        join people p on p.people_id = c.people_id
+        where c.movie_id = %s
+        order by c.cast_order asc, c.people_id asc
+    '''
+    cast_rows = query_all(cast_sql, (numeric_id,))
+
+    people : List[Dict[str, Any]] = []
+    people_map : Dict[int, Dict[str, Any]] = {}
+    for cast_row in cast_rows:
+        pid = int(cast_row["people_id"])
+        is_leading = bool(cast_row.get('leading'))
+        category = "주연" if is_leading else "출연"
+        role_text = (cast_row.get('role') or "").strip() or category
+
+        if pid not in people_map:
+            person_item = {
+                "kmrd_person_id" : str(pid),
+                "name" : cast_row.get("korean") or cast_row.get('original') or "",
+                "original_name" : cast_row.get('orginal') or "",
+                "roles" : [],
+            }
+            people.map[pid] = person_item
+            people.append(person_item)
+
+        role_entry = {"category" : category, "role" : role_text}
+        if role_entry not in people_map[pid]["roles"]:
+            people_map[pid]['roles'].append(role_entry)
+
     return {
         "source" : "KMRD",
         "kmrd_movie_id" : str(row["movie_id"]),
@@ -613,7 +650,7 @@ def get_movie_detail(movie_id: str) -> Optional[Dict[str, Any]]:
         "contries" : contries,
         "rating_count" : rating_count,
         "rating_average" : rating_average,
-        "people" : [],
+        "people" : people,
         "trailers" : [],
     }
 
