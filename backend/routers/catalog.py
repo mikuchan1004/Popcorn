@@ -551,8 +551,55 @@ def catalog_search(
 
     raise HTTPException(
         status_code = 400,
-        datail = "kind 값은  'movies' 또는 'people'만 사용할 수 있습니다.",
+        detail = "kind 값은  'movies' 또는 'people'만 사용할 수 있습니다.",
     )
+
+
+# ==================================================
+# 인물 참여 역할 분류 공통 함수
+# ==================================================
+def _classify_casting_role(role, leading):
+
+    # 역할명 앞뒤 공백 제거
+    role_text = (role or "").strip()
+
+    # 영문 역할명을 소문자로 변환
+    role_name = role_text.lower()
+
+    # 주연 여부 확인
+    is_leading = bool(leading)
+
+    # 출연 역할
+    if role_name in (
+        "배우", "출연", "주연", "조연",
+        "actor", "actress", "cast"
+    ):
+        category = "출연"
+
+    # 감독 역할
+    elif role_name in ("감독", "director"):
+        category = "감독"
+
+    # 각본 역할
+    elif role_name in ("각본", "작가", "writer", "screenplay"):
+        category = "각본"
+
+    # 제작 역할
+    elif role_name in ("제작", "제작자", "producer"):
+        category = "제작"
+
+    # 역할명은 없지만 주연으로 등록된 경우
+    elif not role_text and is_leading:
+        category = "출연"
+        role_text = "주연"
+
+    # 구체적인 역할을 확인할 수 없는 경우
+    else:
+        category = "기타"
+        role_text = role_text or "역할 미확인"
+
+    # 분류 결과 반환
+    return category, role_text
 
 #==========================================
 #영화 상세 정보 조회 함수 
@@ -577,14 +624,14 @@ def get_movie_detail(movie_id: str) -> Optional[Dict[str, Any]]:
         from movies
         where movie_id = %s
     '''
-    row = query_one(sql, (numeric_id))
+    row = query_one(sql, (numeric_id,))
 
     if row is None:
         return None
 
-    genres_map, contries_map = _fetch_movie_meta([numeric_id])
+    genres_map, countries_map = _fetch_movie_meta([numeric_id])
     genres = genres_map.get(numeric_id, [])
-    contries = contries_map.get(numeric_id, [])
+    countries = countries_map.get(numeric_id, [])
 
     rating_sql = '''
         select
@@ -593,7 +640,7 @@ def get_movie_detail(movie_id: str) -> Optional[Dict[str, Any]]:
         from kmrd_ratings
         where movie_id = %s
     '''
-    rating_row = query_one(rating_sql, (numeric_id)) or {}
+    rating_row = query_one(rating_sql, (numeric_id,)) or {}
     rating_count = int(rating_row.get('rating_count') or 0)
     rating_average = (
         float(rating_row['rating_avg'])
@@ -618,17 +665,30 @@ def get_movie_detail(movie_id: str) -> Optional[Dict[str, Any]]:
 
     people : List[Dict[str, Any]] = []
     people_map : Dict[int, Dict[str, Any]] = {}
+
+    # for cast_row in cast_rows:
+    #     pid = int(cast_row["people_id"])
+    #     is_leading = bool(cast_row.get('leading'))
+    #     category = "주연" if is_leading else "출연"
+    #     role_text = (cast_row.get('role') or "").strip() or category
+
     for cast_row in cast_rows:
         pid = int(cast_row["people_id"])
-        is_leading = bool(cast_row.get('leading'))
-        category = "주연" if is_leading else "출연"
-        role_text = (cast_row.get('role') or "").strip() or category
+
+        # 공통 함수를 이용하여 참여 역할 분류
+        category, role_text = _classify_casting_role(
+            cast_row.get("role"),
+            cast_row.get("leading")
+        )    
+
+    for cast_row in cast_rows:
+
 
         if pid not in people_map:
             person_item = {
                 "kmrd_person_id" : str(pid),
                 "name" : cast_row.get("korean") or cast_row.get('original') or "",
-                "original_name" : cast_row.get('orginal') or "",
+                "original_name": cast_row.get('original') or "",
                 "roles" : [],
             }
             people_map[pid] = person_item
@@ -642,12 +702,12 @@ def get_movie_detail(movie_id: str) -> Optional[Dict[str, Any]]:
         "source" : "KMRD",
         "kmrd_movie_id" : str(row["movie_id"]),
         "title" : row.get('title') or " ",
-        "orginal_title" : row.get('title.eng') or "",
+        "original_title" : row.get('title.eng') or "",
         "year" : str(row['year']) if row.get('year') is not None else "",
         "grade" : row.get('grade') or "",
         "overview" : "",
         "genres" : genres,
-        "contries" : contries,
+        "countries" : countries,
         "rating_count" : rating_count,
         "rating_average" : rating_average,
         "people" : people,
@@ -681,6 +741,233 @@ def catalog_artwork(movie_id: str = Query(..., description="영화 ID")):
     """[목표 응답 키] poster_url, backdrop_url, poster_source"""
     return not_ready("backend/routers/catalog.py", "영화 포스터 조회")
 
+# ==================================================
+# 인물 상세 정보 및 참여 영화 조회 함수
+# ==================================================
+def get_person_movies(
+    person_id: str
+) -> Optional[Dict[str, Any]]:
+
+    # 인물 ID 앞뒤 공백 제거
+    raw_id = str(person_id or "").strip()
+
+    # 인물 ID 숫자 검사
+    if not raw_id.isascii() or not raw_id.isdigit():
+        raise ValueError("인물 ID는 숫자만 입력할 수 있습니다.")
+
+    # 문자열을 정수로 변환
+    numeric_id = int(raw_id)
+
+    # 인물 ID 범위 검사
+    if numeric_id < 1:
+        raise ValueError("인물 ID는 1 이상의 숫자여야 합니다.")
+
+    # 인물 기본 정보 조회 SQL
+    person_sql = """
+        SELECT
+            people_id,
+            korean,
+            original
+        FROM people
+        WHERE people_id = %s
+    """
+
+    # 데이터베이스에서 인물 한 명 조회
+    person_row = query_one(
+        person_sql,
+        (numeric_id,)
+    )
+
+    # 해당 인물이 존재하지 않는 경우
+    if person_row is None:
+        return None
+
+    
+    # 인물이 참여한 영화 목록 조회
+    movie_sql = """
+        SELECT DISTINCT
+            m.movie_id,
+            m.title,
+            m.title_eng,
+            m.year,
+            m.grade
+        FROM castings c
+        JOIN movies m
+            ON c.movie_id = m.movie_id
+        WHERE c.people_id = %s
+        ORDER BY m.year DESC, m.movie_id DESC
+    """
+
+    # 참여 영화 목록 조회
+    movie_rows = query_all(
+        movie_sql,
+        (numeric_id,)
+    )
+
+    # 인물 기본 정보를 API 형식으로 변환
+    person = {
+        "kmrd_person_id": str(person_row["people_id"]),
+        "name": person_row.get("korean") or person_row.get("original") or "",
+        "original_name": person_row.get("original") or "",
+        "movie_count": len(movie_rows)
+    }
+
+    # 참여 영화들의 고유 번호 추출
+    movie_ids = [
+        int(movie["movie_id"])
+        for movie in movie_rows
+    ]
+
+    # 영화별 장르 및 제작 국가 조회
+    genres_map, countries_map = _fetch_movie_meta(movie_ids)
+
+    # 영화별 평점 저장 공간
+    rating_map = {}
+
+    # 참여 영화가 존재하는 경우에만 조회
+    if movie_ids:
+
+        # 영화 개수만큼 SQL 자리표시자 생성
+        placeholders = ", ".join(["%s"] * len(movie_ids))
+
+        # 영화별 평균 평점 및 평가 건수 조회
+        rating_sql = f"""
+            SELECT
+                movie_id,
+                COUNT(*) AS rating_count,
+                ROUND(AVG(rate), 2) AS rating_avg
+            FROM kmrd_ratings
+            WHERE movie_id IN ({placeholders})
+            GROUP BY movie_id
+        """
+
+        # 평점 데이터 조회
+        rating_rows = query_all(
+            rating_sql,
+            tuple(movie_ids)
+        )
+
+        # 영화 번호별로 평점 정보 저장
+        for row in rating_rows:
+            rating_map[int(row["movie_id"])] = row
+
+    # 현재 인물의 영화별 참여 역할 조회
+    role_sql = """
+        SELECT
+            movie_id,
+            cast_order,
+            `leading`,
+            role
+        FROM castings
+        WHERE people_id = %s
+        ORDER BY movie_id ASC, cast_order ASC, casting_id ASC
+    """
+
+    # 참여 역할 데이터 조회
+    role_rows = query_all(
+        role_sql,
+        (numeric_id,)
+    )
+
+
+    # 영화별 참여 역할 저장 공간
+    roles_map = {}
+
+    # 참여 역할을 화면의 분류 기준에 맞게 변환
+    for row in role_rows:
+
+        movie_id = int(row["movie_id"])
+
+        # 공통 함수를 이용하여 참여 역할 분류
+        category, role_text = _classify_casting_role(
+            row.get("role"),
+            row.get("leading")
+        )
+
+        # role_text = (row.get("role") or "").strip()
+        # role_name = role_text.lower()
+        # is_leading = bool(row.get("leading"))
+        
+
+        # # 출연 역할
+        # if role_name in (
+        #     "배우", "출연", "주연", "조연",
+        #     "actor", "actress", "cast"
+        # ):
+        #     category = "출연"
+
+        # # 감독 역할
+        # elif role_name in ("감독", "director"):
+        #     category = "감독"
+
+        # # 각본 역할
+        # elif role_name in ("각본", "작가", "writer", "screenplay"):
+        #     category = "각본"
+
+        # # 제작 역할
+        # elif role_name in ("제작", "제작자", "producer"):
+        #     category = "제작"
+
+        # # 역할명은 없지만 주연으로 등록된 경우
+        # elif not role_text and is_leading:
+        #     category = "출연"
+        #     role_text = "주연"
+
+        # # 구체적인 역할을 확인할 수 없는 경우
+        # else:
+        #     category = "기타"
+        #     role_text = role_text or "역할 미확인"
+
+        # 참여 역할 데이터 구성
+        role_entry = {
+            "category": category,
+            "role": role_text
+        }
+
+        # 해당 영화의 역할 목록 생성
+        movie_roles = roles_map.setdefault(movie_id, [])
+
+        # 중복 역할이 없는 경우에만 추가
+        if role_entry not in movie_roles:
+            movie_roles.append(role_entry)
+
+    # 최종 참여 영화 목록 저장 공간
+    movies = []
+
+    # 각 영화에 장르, 국가, 평점, 역할 연결
+    for movie in movie_rows:
+
+        # 현재 영화의 고유 번호
+        movie_id = int(movie["movie_id"])
+
+        # 해당 영화의 평점 정보 가져오기
+        rating = rating_map.get(movie_id, {})
+
+        # 평가 건수 연결
+        movie["rating_count"] = rating.get("rating_count", 0)
+
+        # 평균 평점 연결
+        movie["rating_avg"] = rating.get("rating_avg", None)
+
+        # 기존 영화 카드 형식으로 변환
+        movie_card = _build_movie_card(
+            movie,
+            genres_map,
+            countries_map
+        )
+
+        # 현재 인물의 참여 역할 연결
+        movie_card["roles"] = roles_map.get(movie_id, [])
+
+        # 완성된 영화 카드 추가
+        movies.append(movie_card)
+
+    # 인물 상세 정보 및 참여 영화 목록 반환
+    return {
+        "source": "KMRD",
+        "person": person,
+        "movies": movies
+    }
 
 @router.get("/person-movies", summary="인물 상세 및 참여작 목록")
 def catalog_person_movies(
@@ -688,7 +975,33 @@ def catalog_person_movies(
     id_type: str = Query(default="kmrd"),
 ):
     """[목표 응답 키] source, person{kmrd_person_id, name, ...}, movies[]"""
-    return not_ready("backend/routers/catalog.py", "인물 참여작 조회")
+    # 인물 ID 종류 검사
+    if id_type != "kmrd":
+        raise HTTPException(
+            status_code=400,
+            detail="id_type은 'kmrd'만 사용할 수 있습니다."
+        )
+
+    # 인물 상세 정보 및 참여 영화 조회
+    try:
+        result = get_person_movies(person_id)
+
+    # 잘못된 인물 ID 입력 처리
+    except ValueError as e:
+        raise HTTPException(
+            status_code=400,
+            detail=str(e)
+        )
+
+    # 해당 인물이 존재하지 않는 경우
+    if result is None:
+        raise HTTPException(
+            status_code=404,
+            detail="해당 ID의 인물을 찾을 수 없습니다."
+        )
+
+    # 정상 조회 결과 반환
+    return result
 
 
 @router.get("/person-profile", summary="인물 프로필 사진 조회")
