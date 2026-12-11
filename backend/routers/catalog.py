@@ -966,6 +966,95 @@ def catalog_person_profile(person_id: str = Query(..., description="인물 ID"))
     """[목표 응답 키] profile_url"""
     return not_ready("backend/routers/catalog.py", "인물 프로필 사진 조회")
 
+# ==================================================
+# 인물 참여 영화별 역할 분할 조회 함수 (STEP 09-04)
+# ==================================================
+def get_person_roles(
+    person_id: str,
+    offset: int = 0,
+    size: int = 20,
+) -> Optional[Dict[str, Any]]:
+    raw_id = str(person_id or "").strip()
+
+    if not raw_id.isascii() or not raw_id.isdigit():
+        raise ValueError("인물 ID는 숫자만 입력할 수 있습니다.")
+
+    numeric_id = int(raw_id)
+    if numeric_id < 1:
+        raise ValueError("인물 ID는 1 이상의 숫자여야 합니다.")
+
+    if offset < 0:
+        raise ValueError("offset은 0 이상이어야 합니다.")
+
+    if size < 1 or size > 100:
+        raise ValueError("size는 1~100이어야 합니다.")
+
+    # 인물 존재 여부 확인
+    person_row = query_one(
+        "SELECT people_id FROM people WHERE people_id = %s",
+        (numeric_id,),
+    )
+    if person_row is None:
+        return None
+
+    # 참여 영화 목록을 get_person_movies()와 같은 정렬 기준으로 분할 조회
+    movie_sql = """
+        SELECT DISTINCT
+            m.movie_id,
+            m.year
+        FROM castings c
+        JOIN movies m ON c.movie_id = m.movie_id
+        WHERE c.people_id = %s
+        ORDER BY m.year DESC, m.movie_id DESC
+        LIMIT %s OFFSET %s
+    """
+    movie_rows = query_all(movie_sql, (numeric_id, size, offset))
+    movie_ids = [int(row["movie_id"]) for row in movie_rows]
+
+    # 선택된 영화들의 역할만 일괄 조회 (빈 페이지에서는 IN () 실행 방지)
+    roles_map: Dict[int, List[Dict[str, str]]] = {}
+    if movie_ids:
+        placeholders = ", ".join(["%s"] * len(movie_ids))
+        role_sql = f"""
+            SELECT
+                movie_id,
+                cast_order,
+                `leading`,
+                role
+            FROM castings
+            WHERE people_id = %s
+              AND movie_id IN ({placeholders})
+            ORDER BY movie_id ASC, cast_order ASC, casting_id ASC
+        """
+        role_rows = query_all(role_sql, (numeric_id, *movie_ids))
+
+        for row in role_rows:
+            movie_id = int(row["movie_id"])
+            category, role_text = _classify_casting_role(
+                row.get("role"),
+                row.get("leading"),
+            )
+            role_entry = {"category": category, "role": role_text}
+            movie_roles = roles_map.setdefault(movie_id, [])
+            if role_entry not in movie_roles:
+                movie_roles.append(role_entry)
+
+    # 조회된 영화 순서를 유지하며 응답 항목 조립
+    items = [
+        {
+            "kmrd_movie_id": str(movie_id),
+            "roles": roles_map.get(movie_id, []),
+        }
+        for movie_id in movie_ids
+    ]
+
+    return {
+        "person_id": str(numeric_id),
+        "next_offset": offset + len(items),
+        "items": items,
+        "failed": 0,
+        "status": "ok",
+    }
 
 @router.get("/person-roles", summary="인물 역할 추가 불러오기")
 def catalog_person_roles(
@@ -974,8 +1063,18 @@ def catalog_person_roles(
     size: int = Query(default=20, ge=1, le=100),
 ):
     """[목표 응답 키] person_id, next_offset, items[{kmrd_movie_id, roles[]}], failed, status"""
-    return not_ready("backend/routers/catalog.py", "인물 역할 조회")
+    try:
+        result = get_person_roles(person_id, offset=offset, size=size)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
 
+    if result is None:
+        raise HTTPException(
+            status_code=404,
+            detail="해당 ID의 인물을 찾을 수 없습니다.",
+        )
+
+    return result
 
 @router.get("/trailers", summary="예고편 후보 조회")
 def catalog_trailers(movie_id: str = Query(default="")):
