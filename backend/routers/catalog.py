@@ -554,6 +554,50 @@ def catalog_search(
         datail = "kind 값은  'movies' 또는 'people'만 사용할 수 있습니다.",
     )
 
+#==========================================
+#영화 상세 정보 조회 함수 
+#==========================================
+def get_movie_detail(movie_id: str) -> Optional[Dict[str, Any]]:
+    raw_id = str(movie_id or "").strip()
+
+    if not raw_id.isdigit():
+        raise ValueError("영화 ID는 숫자만 입력할 수 있습니다.")
+
+    numeric_id = int(raw_id) 
+    if numeric_id < 1:
+        raise ValueError("영화 ID는 1 이상의 숫자여야 합니다.")
+
+    sql = '''
+        select  
+            movie_id,
+            title,
+            title_eng,
+            year,
+            grade
+        from movies
+        where movie_id = %s
+    '''
+    row = query_one(sql, (numeric_id))
+
+    if row is None:
+        return None
+
+    return {
+        "source" : "KMRD",
+        "kmrd_movie_id" : str(row["movie_id"]),
+        "title" : row.get('title') or " ",
+        "orginal_title" : row.get('title.eng') or "",
+        "year" : str(row['year']) if row.get('year') is not None else "",
+        "grade" : row.get('grade') or "",
+        "overview" : "",
+        "genres" : [],
+        "contries" : [],
+        "rating_count" : 0,
+        "rating_average" : None,
+        "people" : [],
+        "trailers" : [],
+    }
+
 @router.get("/movie", summary="영화 상세 정보")
 def catalog_movie(
     movie_id: str = Query(..., description="영화 ID"),
