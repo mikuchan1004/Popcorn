@@ -591,7 +591,7 @@ def get_movie_detail(movie_id: str) -> Optional[Dict[str, Any]]:
             count(*) as rating_count,
             round(avg(rate), 2) as rating_avg
         from kmrd_ratings
-        where moive_id = %s
+        where movie_id = %s
     '''
     rating_row = query_one(rating_sql, (numeric_id)) or {}
     rating_count = int(rating_row.get('rating_count') or 0)
