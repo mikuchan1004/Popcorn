@@ -430,6 +430,41 @@ def search_people(
     # 전체 페이지 수 계산
     total_pages = (total + size - 1) // size
 
+    # 검색된 인물들의 고유 번호 추출
+    people_ids = [
+        int(person["people_id"])
+        for person in people
+    ]
+
+    # 인물별 참여 작품 수를 저장할 딕셔너리
+    movie_count_map = {}
+
+    # 검색된 인물이 있을 때만 castings 테이블에서 일괄 조회
+    if people_ids:
+
+        # 인물 수 만큼 SQL 자리표시자(%s) 생성
+        placeholders = ", ".join(["%s"] * len(people_ids))
+
+        # 인물별 참여 작품 수 집계 (같은 영화 중복 캐스팅은 1편으로 계산)
+        count_movie_sql = f'''
+            select
+                people_id,
+                count(distinct movie_id) as movie_count
+            from castings
+            where people_id in ({placeholders})
+            group by people_id
+        '''
+
+        # SQL 실행 
+        movie_count_rows = query_all(
+            count_movie_sql,
+            tuple(people_ids)
+        )
+
+        #인물 번호별로 참여 작품 수 저장
+        for row in movie_count_rows:
+            movie_count_map[int(row["people_id"])] = int(row["movie_count"])
+
     # 인물 검색 결과 형식 변환
     items = []
 
