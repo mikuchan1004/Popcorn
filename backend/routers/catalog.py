@@ -664,8 +664,17 @@ def catalog_movie(
     source, kmrd_movie_id, title, original_title, year, genres[], countries[],
     grade, overview, people[], trailers[], rating_count, rating_average
     """
-    return not_ready("backend/routers/catalog.py", "영화 상세 조회")
+    try:
+        movie = get_movie_detail(movie_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
 
+    if movie is None:
+        raise HTTPException(
+            status_code=404,
+            detail="해당 ID의 영화를 찾을 수 없습니다.",
+        )
+    return movie
 
 @router.get("/artwork", summary="영화 포스터/배경 이미지 조회")
 def catalog_artwork(movie_id: str = Query(..., description="영화 ID")):
