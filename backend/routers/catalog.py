@@ -203,7 +203,7 @@ def search_movies(
     keyword: str = "",
     page: int = 1,
     size: int = 24,
-    genre: Optional[str] = None
+    genre: Optional[Any] = None
 ):
     # 페이지 번호 검사
     if page < 1:
@@ -215,7 +215,17 @@ def search_movies(
 
     # 1. 검색어·장르 앞뒤 공백 제거
     keyword = (keyword or "").strip()
-    genre_name = (genre or "").strip()
+    if isinstance(genre, str):
+        raw_genres = [genre]
+    elif genre:
+        raw_genres = list(genre)
+    else : 
+        raw_genres = []
+    genre_list : List[str] = []
+    for g in raw_genres:
+        cleaned = (g or "").strip()
+        if cleaned and cleaned not in genre_list:
+            genre_list.append(cleaned)
 
     # 2. 검색 조건(WHERE)과 파라미터를 동적으로 조립
     conditions = []
@@ -235,7 +245,7 @@ def search_movies(
         where_params.extend([search_word, search_word])
 
     # 단일 장르가 입력된 경우에만 EXISTS 장르 필터 조건 추가
-    if genre_name:
+    for genre_name in genre_list:
         conditions.append(
             """
             EXISTS (
