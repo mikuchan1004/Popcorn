@@ -238,7 +238,7 @@ def search_movies(
         conditions.append(
             '''
             exists (
-                select 1 
+                select  1 
                 from movie_genres mg 
                 join genres g on g.genres_id = mg.genres_id
                 where mg.movie_id = m.movie_id
