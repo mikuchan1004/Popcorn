@@ -666,12 +666,6 @@ def get_movie_detail(movie_id: str) -> Optional[Dict[str, Any]]:
     people : List[Dict[str, Any]] = []
     people_map : Dict[int, Dict[str, Any]] = {}
 
-    # for cast_row in cast_rows:
-    #     pid = int(cast_row["people_id"])
-    #     is_leading = bool(cast_row.get('leading'))
-    #     category = "주연" if is_leading else "출연"
-    #     role_text = (cast_row.get('role') or "").strip() or category
-
     for cast_row in cast_rows:
         pid = int(cast_row["people_id"])
 
@@ -680,9 +674,6 @@ def get_movie_detail(movie_id: str) -> Optional[Dict[str, Any]]:
             cast_row.get("role"),
             cast_row.get("leading")
         )    
-
-    for cast_row in cast_rows:
-
 
         if pid not in people_map:
             person_item = {
@@ -702,7 +693,7 @@ def get_movie_detail(movie_id: str) -> Optional[Dict[str, Any]]:
         "source" : "KMRD",
         "kmrd_movie_id" : str(row["movie_id"]),
         "title" : row.get('title') or " ",
-        "original_title" : row.get('title.eng') or "",
+        "original_title" : row.get('title_eng') or "",
         "year" : str(row['year']) if row.get('year') is not None else "",
         "grade" : row.get('grade') or "",
         "overview" : "",
@@ -883,40 +874,6 @@ def get_person_movies(
             row.get("role"),
             row.get("leading")
         )
-
-        # role_text = (row.get("role") or "").strip()
-        # role_name = role_text.lower()
-        # is_leading = bool(row.get("leading"))
-        
-
-        # # 출연 역할
-        # if role_name in (
-        #     "배우", "출연", "주연", "조연",
-        #     "actor", "actress", "cast"
-        # ):
-        #     category = "출연"
-
-        # # 감독 역할
-        # elif role_name in ("감독", "director"):
-        #     category = "감독"
-
-        # # 각본 역할
-        # elif role_name in ("각본", "작가", "writer", "screenplay"):
-        #     category = "각본"
-
-        # # 제작 역할
-        # elif role_name in ("제작", "제작자", "producer"):
-        #     category = "제작"
-
-        # # 역할명은 없지만 주연으로 등록된 경우
-        # elif not role_text and is_leading:
-        #     category = "출연"
-        #     role_text = "주연"
-
-        # # 구체적인 역할을 확인할 수 없는 경우
-        # else:
-        #     category = "기타"
-        #     role_text = role_text or "역할 미확인"
 
         # 참여 역할 데이터 구성
         role_entry = {
