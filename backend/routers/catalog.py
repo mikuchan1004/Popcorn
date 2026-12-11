@@ -631,7 +631,7 @@ def get_movie_detail(movie_id: str) -> Optional[Dict[str, Any]]:
                 "original_name" : cast_row.get('orginal') or "",
                 "roles" : [],
             }
-            people.map[pid] = person_item
+            people_map[pid] = person_item
             people.append(person_item)
 
         role_entry = {"category" : category, "role" : role_text}
