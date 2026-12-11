@@ -8,7 +8,7 @@
 import time
 from typing import Any, Dict, List, Optional
 
-from fastapi import APIRouter, Query
+from fastapi import APIRouter, HTTPException, Query
 
 from backend.db import query_all, query_one
 from backend.routers.common import not_ready
@@ -530,8 +530,29 @@ def catalog_search(
     [목표 응답 키]
     source, items[], total, page, page_size
     """
-    return not_ready("backend/routers/catalog.py", "영화/인물 검색")
+    normalized_kind = (kind or "movies").strip().lower()
 
+    try : 
+        if normalized_kind == "movies":
+            return search_movies(
+                keyword=q,
+                page=page,
+                size=size,
+                genre=genre,
+            )
+        if normalized_kind == "people":
+            return search_people(
+                keyword=q,
+                page=page,
+                size=size,
+            )
+    except ValueError as exc:
+        raise HTTPException(status_code = 400, detail=str(exc))
+
+    raise HTTPException(
+        status_code = 400,
+        datail = "kind 값은  'movies' 또는 'people'만 사용할 수 있습니다.",
+    )
 
 @router.get("/movie", summary="영화 상세 정보")
 def catalog_movie(
