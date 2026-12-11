@@ -478,6 +478,47 @@ def withdraw(body: WithdrawRequest, response: Response):
     clear_session_cookie(response)
     return {"ok": True}
 
+def get_current_user(request: Request) -> Dict[str, Any]:
+    """요청 쿠키에서 현재 로그인한 정상 회원 정보를 조회합니다. (미로그인 401, 정지 회원 403)"""
+    token = request.cookies.get(SESSION_COOKIE_NAME, "")
+    payload = verify_session_token(token)
+    if payload is None:
+        raise HTTPException(
+            status_code=401,
+            detail="로그인이 필요합니다.",
+        )
+
+    user = query_one(
+        """
+        SELECT
+            user_id,
+            login_id,
+            name,
+            email,
+            nickname,
+            profile_image,
+            role,
+            user_status_id,
+            warning_count,
+            created_at
+        FROM users
+        WHERE user_id = %s
+        """,
+        (payload["uid"],),
+    )
+    if user is None:
+        raise HTTPException(
+            status_code=401,
+            detail="유효하지 않은 로그인 세션입니다.",
+        )
+
+    if int(user.get("user_status_id") or 0) == 3:
+        raise HTTPException(
+            status_code=403,
+            detail="이용이 정지된 계정입니다.",
+        )
+
+    return user
 
 @router.get("/session", summary="현재 로그인 세션 확인")
 def session(request: Request, response: Response):
