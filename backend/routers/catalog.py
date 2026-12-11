@@ -197,12 +197,13 @@ def catalog_home():
 
 
 # ==================================================
-# 영화 제목 검색 함수
+# 영화 제목 검색 함수 (STEP 07-08 단일 장르 필터 포함)
 # ==================================================
 def search_movies(
-    keyword: str,
+    keyword: str = "",
     page: int = 1,
-    size: int = 24
+    size: int = 24,
+    genre: Optional[str] = None
 ):
     # 페이지 번호 검사
     if page < 1:
@@ -211,91 +212,84 @@ def search_movies(
     # 페이지당 영화 개수 검사
     if size < 1 or size > 100:
         raise ValueError("페이지당 개수는 1~100이어야 합니다.")
-    
-    # 1. 검색어/장르 앞뒤 공백 제거
-    keyword = keyword.strip()
-    genre_name = keyword.strip()
 
-    # 검색 조건(WHERE)과 파라미터를 동적으로 조립
+    # 1. 검색어·장르 앞뒤 공백 제거
+    keyword = (keyword or "").strip()
+    genre_name = (genre or "").strip()
+
+    # 2. 검색 조건(WHERE)과 파라미터를 동적으로 조립
     conditions = []
-    where_parms = []
+    where_params = []
 
     # 검색어가 입력된 경우에만 제목/영문 제목 LIKE 조건 추가
     if keyword:
         escaped_keyword = (
-            keyword.replace("!" , "!!")
-                                .replace("%" , "!%")
-                                .replace("_" , "!_")
+            keyword.replace("!", "!!")
+                   .replace("%", "!%")
+                   .replace("_", "!_")
         )
         search_word = f"%{escaped_keyword}%"
         conditions.append(
-            "(m.title like %s escape '!' or m.title_eng like %s escape '!')"
-        ) 
-        where_parms.extend([search_word, search_word])
+            "(m.title LIKE %s ESCAPE '!' OR m.title_eng LIKE %s ESCAPE '!')"
+        )
+        where_params.extend([search_word, search_word])
 
-    # 단일 장르가 입력된 경우에만 EXISTS 장르 필터 추가
+    # 단일 장르가 입력된 경우에만 EXISTS 장르 필터 조건 추가
     if genre_name:
         conditions.append(
-            '''
-            exists (
-                select  1 
-                from movie_genres mg 
-                join genres g on g.genres_id = mg.genres_id
-                where mg.movie_id = m.movie_id
-                    and g.genre_name = %s
+            """
+            EXISTS (
+                SELECT 1
+                FROM movie_genres mg
+                JOIN genres g ON g.genre_id = mg.genre_id
+                WHERE mg.movie_id = m.movie_id
+                  AND g.genre_name = %s
             )
-            '''
+            """
         )
-        where_parms.append(genre_name)   
+        where_params.append(genre_name)
 
-    # 조건이 하나 이상 있으면 WHERE로 묶고, 없으면 빈 문자열 
-    where_sql = f"where{'and' .join(conditions)}" if conditions else ""
+    # 조건이 하나 이상 있으면 WHERE로 묶고, 없으면 빈 문자열
+    where_sql = f"WHERE {' AND '.join(conditions)}" if conditions else ""
 
     # 페이지 번호를 기준으로 건너뛸 데이터 개수 계산
     offset = (page - 1) * size
 
-    # 4. 영화 검색 SQL 작성
-    sql = """
+    # 3. 영화 검색 SQL 작성
+    sql = f"""
         SELECT
-            movie_id,
-            title,
-            title_eng,
-            year,
-            grade
-        FROM movies
-        WHERE title LIKE %s ESCAPE '!'
-           OR title_eng LIKE %s ESCAPE '!'
-        ORDER BY year DESC, movie_id DESC
+            m.movie_id,
+            m.title,
+            m.title_eng,
+            m.year,
+            m.grade
+        FROM movies m
+        {where_sql}
+        ORDER BY m.year DESC, m.movie_id DESC
         LIMIT %s OFFSET %s
     """
 
-    # 5. SQL에 전달할 검색어 설정
-    params = (
-        search_word,
-        search_word,
-        size,
-        offset
-    )
+    # 4. SQL에 전달할 파라미터 설정 (검색 조건 + LIMIT/OFFSET)
+    params = tuple(where_params) + (size, offset)
 
-    # 6. 데이터베이스에서 영화 조회
+    # 5. 데이터베이스에서 영화 조회
     movies = query_all(sql, params)
 
     # 전체 검색 결과 개수 조회
-    count_sql = """
+    count_sql = f"""
         SELECT COUNT(*) AS total
-        FROM movies
-        WHERE title LIKE %s ESCAPE '!'
-            OR title_eng LIKE %s ESCAPE '!'
+        FROM movies m
+        {where_sql}
     """
 
     # 검색 조건에 해당하는 전체 영화 개수 가져오기
     count_row = query_one(
         count_sql,
-        (search_word, search_word)
+        tuple(where_params)
     )
 
     # 조회된 결과에서 전체 개수 추출
-    total = count_row["total"]
+    total = int(count_row["total"])
 
     # 전체 페이지 수 계산
     total_pages = (total + size - 1) // size
@@ -339,7 +333,6 @@ def search_movies(
         for row in rating_rows:
             rating_map[int(row["movie_id"])] = row
 
-
     # 검색된 영화에 평점 정보 연결
     for movie in movies:
 
@@ -359,7 +352,6 @@ def search_movies(
             "rating_avg", None
         )
 
-
     # 프런트엔드 영화 카드 형식으로 변환
     items = [
         _build_movie_card(
@@ -370,7 +362,7 @@ def search_movies(
         for movie in movies
     ]
 
-    # 7. 검색 결과 반환
+    # 검색 결과 반환
     return {
         "source": "KMRD",
         "items": items,
@@ -380,8 +372,9 @@ def search_movies(
         "total_pages": total_pages
     }
 
+
 # ==================================================
-# 인물 이름 검색 함수
+# 인물 이름 검색 함수 (STEP 07-07 참여 작품 수 포함)
 # ==================================================
 def search_people(
     keyword: str,
@@ -395,7 +388,7 @@ def search_people(
     # 페이지당 인물 개수 검사
     if size < 1 or size > 100:
         raise ValueError("페이지당 개수는 1~100이어야 합니다.")
-    
+
     # 검색어 앞뒤 공백 제거
     keyword = keyword.strip()
 
@@ -468,26 +461,26 @@ def search_people(
     # 검색된 인물이 있을 때만 castings 테이블에서 일괄 조회
     if people_ids:
 
-        # 인물 수 만큼 SQL 자리표시자(%s) 생성
+        # 인물 수만큼 SQL 자리표시자(%s) 생성
         placeholders = ", ".join(["%s"] * len(people_ids))
 
         # 인물별 참여 작품 수 집계 (같은 영화 중복 캐스팅은 1편으로 계산)
-        count_movie_sql = f'''
-            select
+        count_movie_sql = f"""
+            SELECT
                 people_id,
-                count(distinct movie_id) as movie_count
-            from castings
-            where people_id in ({placeholders})
-            group by people_id
-        '''
+                COUNT(DISTINCT movie_id) AS movie_count
+            FROM castings
+            WHERE people_id IN ({placeholders})
+            GROUP BY people_id
+        """
 
-        # SQL 실행 
+        # SQL 실행
         movie_count_rows = query_all(
             count_movie_sql,
             tuple(people_ids)
         )
 
-        #인물 번호별로 참여 작품 수 저장
+        # 인물 번호별로 참여 작품 수 저장
         for row in movie_count_rows:
             movie_count_map[int(row["people_id"])] = int(row["movie_count"])
 
@@ -495,11 +488,13 @@ def search_people(
     items = []
 
     for person in people:
+        person_id = int(person["people_id"])
 
         items.append({
-            "kmrd_person_id": str(person["people_id"]),
+            "kmrd_person_id": str(person_id),
             "name": person.get("korean") or person.get("original") or "",
-            "original_name": person.get("original") or ""
+            "original_name": person.get("original") or "",
+            "movie_count": movie_count_map.get(person_id, 0)
         })
 
     # 최종 인물 검색 결과 반환
@@ -511,6 +506,7 @@ def search_people(
         "page_size": size,
         "total_pages": total_pages
     }
+
 
 @router.get("/search", summary="영화·인물 검색 및 장르 필터")
 def catalog_search(
