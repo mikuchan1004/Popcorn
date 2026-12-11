@@ -212,18 +212,44 @@ def search_movies(
     if size < 1 or size > 100:
         raise ValueError("페이지당 개수는 1~100이어야 합니다.")
     
-    # 1. 검색어 앞뒤 공백 제거
+    # 1. 검색어/장르 앞뒤 공백 제거
     keyword = keyword.strip()
+    genre_name = keyword.strip()
 
-    # 2. LIKE 특수문자를 일반 문자로 처리
-    keyword = (
-        keyword.replace("!", "!!")
-               .replace("%", "!%")
-               .replace("_", "!_")
-    )
+    # 검색 조건(WHERE)과 파라미터를 동적으로 조립
+    conditions = []
+    where_parms = []
 
-    # 3. 부분 일치 검색 조건 생성
-    search_word = f"%{keyword}%"
+    # 검색어가 입력된 경우에만 제목/영문 제목 LIKE 조건 추가
+    if keyword:
+        escaped_keyword = (
+            keyword.replace("!" , "!!")
+                                .replace("%" , "!%")
+                                .replace("_" , "!_")
+        )
+        search_word = f"%{escaped_keyword}%"
+        conditions.append(
+            "(m.title like %s escape '!' or m.title_eng like %s escape '!')"
+        ) 
+        where_parms.extend([search_word, search_word])
+
+    # 단일 장르가 입력된 경우에만 EXISTS 장르 필터 추가
+    if genre_name:
+        conditions.append(
+            '''
+            exists (
+                select 1 
+                from movie_genres mg 
+                join genres g on g.genres_id = mg.genres_id
+                where mg.movie_id = m.movie_id
+                    and g.genre_name = %s
+            )
+            '''
+        )
+        where_parms.append(genre_name)   
+
+    # 조건이 하나 이상 있으면 WHERE로 묶고, 없으면 빈 문자열 
+    where_sql = f"where{'and' .join(conditions)}" if conditions else ""
 
     # 페이지 번호를 기준으로 건너뛸 데이터 개수 계산
     offset = (page - 1) * size
