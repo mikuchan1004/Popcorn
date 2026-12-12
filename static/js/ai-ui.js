@@ -177,3 +177,134 @@
     // 초기 안내 문구 표시
     renderInitialMessage();
 })();
+
+/**
+ * [추천 리스트 화면 연동] recommendations.html ↔ GET /api/ai/history
+ */
+(() => {
+    'use strict';
+
+    // 검토 모드(/test)에서는 기존 review-events.js만 동작하도록 양보
+    if (window.popcornReview) return;
+
+    const screenId = document.body?.dataset?.screenId || '';
+    if (screenId !== 'recommendations') return;
+
+    const grid = document.querySelector('.grid.links-grid');
+    if (!grid) return;
+
+    function escapeHtml(text) {
+        return String(text ?? '')
+            .replace(/&/g, '&amp;')
+            .replace(/</g, '&lt;')
+            .replace(/>/g, '&gt;')
+            .replace(/"/g, '&quot;')
+            .replace(/'/g, '&#39;');
+    }
+
+    function resolveUrl(target, fallback) {
+        if (typeof pageURL === 'function') {
+            return pageURL(target) || fallback;
+        }
+        return fallback;
+    }
+
+    function clearLiveCards() {
+        grid.querySelectorAll('[data-ai-live="true"]').forEach(el => el.remove());
+    }
+
+    function renderNoticeCard(eyebrow, title, desc, btnText, btnHref) {
+        clearLiveCards();
+        const card = document.createElement('div');
+        card.className = 'panel stack';
+        card.dataset.aiLive = 'true';
+        card.innerHTML = `
+            <span class="purple-text">${escapeHtml(eyebrow)}</span>
+            <h3>${escapeHtml(title)}</h3>
+            <p class="muted">${escapeHtml(desc)}</p>
+            ${btnText && btnHref ? `<a class="btn purple" href="${escapeHtml(btnHref)}">${escapeHtml(btnText)}</a>` : ''}
+        `;
+        grid.appendChild(card);
+    }
+
+    async function loadRecommendationHistory() {
+        renderNoticeCard('✦ 추천 리스트', '불러오는 중...', '내 AI 추천 기록을 확인하고 있어요.', '', '');
+
+        try {
+            const res = await fetch('/api/ai/history?limit=20', {
+                method: 'GET',
+                credentials: 'same-origin',
+            });
+
+            if (res.status === 401) {
+                renderNoticeCard(
+                    '✦ 로그인 필요',
+                    '로그인 후 추천 기록을 확인할 수 있어요',
+                    'AI 추천 채팅에서 추천받은 영화가 이 곳에 자동으로 저장됩니다.',
+                    '로그인 하러 가기',
+                    resolveUrl('login', 'login.html')
+                );
+                return;
+            }
+
+            const data = await res.json().catch(() => ({}));
+            if (!res.ok) {
+                renderNoticeCard(
+                    '✦ 안내',
+                    '추천 기록을 불러오지 못했어요',
+                    data.detail || `오류가 발생했어요. (${res.status})`,
+                    'AI 추천 채팅으로 이동',
+                    resolveUrl('ai', 'ai.html')
+                );
+                return;
+            }
+
+            const items = Array.isArray(data.items) ? data.items : [];
+            if (items.length === 0) {
+                renderNoticeCard(
+                    '✦ 추천 기록 없음',
+                    '아직 저장된 AI 추천 영화가 없어요',
+                    'AI 추천 채팅에서 보고 싶은 영화를 물어보시면 자동으로 기록됩니다.',
+                    'AI 추천 받으러 가기',
+                    resolveUrl('ai', 'ai.html')
+                );
+                return;
+            }
+
+            clearLiveCards();
+            items.forEach((item, idx) => {
+                const movieId = item.kmrd_movie_id || item.movie_id;
+                const detailHref = resolveUrl(
+                    `detail?kmrd_movie=${encodeURIComponent(String(movieId))}`,
+                    `detail.html?kmrd_movie=${encodeURIComponent(String(movieId))}`
+                );
+                const genreText = Array.isArray(item.genres) && item.genres.length > 0
+                    ? item.genres.slice(0, 3).join(', ')
+                    : '장르 정보 없음';
+                const metaText = `${item.year || '-'} · ${genreText}`;
+                const dateText = item.created_at ? item.created_at.slice(0, 16) : '';
+
+                const card = document.createElement('div');
+                card.className = 'panel stack';
+                card.dataset.aiLive = 'true';
+                card.innerHTML = `
+                    <span class="purple-text">✦ 추천 영화 ${idx + 1}${dateText ? ` · ${escapeHtml(dateText)}` : ''}</span>
+                    <h3>${escapeHtml(item.title)}</h3>
+                    <p class="muted">${escapeHtml(metaText)}</p>
+                    <a class="btn purple" href="${escapeHtml(detailHref)}">영화 상세 보기</a>
+                `;
+                grid.appendChild(card);
+            });
+        } catch (err) {
+            renderNoticeCard(
+                '✦ 연결 오류',
+                '서버와 연결할 수 없어요',
+                'FastAPI 서버가 실행 중인지 확인해 주세요.',
+                '다시 시도',
+                location.href
+            );
+        }
+    }
+
+    loadRecommendationHistory();
+})();
