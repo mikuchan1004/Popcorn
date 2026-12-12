@@ -6,7 +6,7 @@ POPCORN 메인 실행 파일 (FastAPI + Jinja2)
 실제 기능(회원, 영화, 게시판 등)을 수정할 때는 `backend/routers/` 폴더 안의
 담당 파일을 열어 작업하는 것이 훨씬 편하고 안전합니다!
 """
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 
@@ -43,13 +43,17 @@ def review_tool():
 
 
 @app.get("/assets/{name}.html", response_class=HTMLResponse, include_in_schema=False)
-def page(name: str):
+def page(name: str, request: Request):
     filename = name + ".html"
     if filename not in PAGES:
         raise HTTPException(404, "페이지 없음")
-    # 관리자 인증 미구현 상태: config.py에서 ALLOW_ADMIN_DEV=True로 켜지 않으면 차단
     if PAGES[filename]["screen_id"].startswith("admin") and not ALLOW_ADMIN_DEV:
-        return RedirectResponse("/assets/forbidden.html")
+        try:
+            user = auth.get_current_user(request)
+            if str(user.get("role") or "").strip().lower() != "admin":
+                return RedirectResponse("/assets/forbidden.html")
+        except HTTPException:
+            return RedirectResponse("/assets/forbidden.html")
     return HTMLResponse(render_page(filename))
 
 
