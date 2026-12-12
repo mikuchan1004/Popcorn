@@ -8,5 +8,9 @@
   "07-responsive.js",
   "08-popup.js",
   "09-start.js",
-  "ai-ui.js"
+  "ai-ui.js",
+  "mypage-ui.js",
+  "board-ui.js",
+  "support-ui.js",
+  "admin-ui.js"
 ]
