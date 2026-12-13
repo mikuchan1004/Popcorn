@@ -11,7 +11,7 @@ from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 
 from backend.config import ALLOW_ADMIN_DEV, APP_TITLE, APP_VERSION, SERVER_HOST, SERVER_PORT
-from backend.routers import admin, ai, auth, board, catalog, health, mypage, support
+from backend.routers import admin, ai, auth, board, catalog, health, images, mypage, support
 from render_pages import PAGES, ROOT, render_page
 
 app = FastAPI(title=APP_TITLE, version=APP_VERSION)
@@ -27,7 +27,7 @@ app.include_router(mypage.router)
 app.include_router(support.router)
 app.include_router(admin.router)
 app.include_router(ai.router)
-
+app.include_router(images.router)
 
 # --------------------------------------------------------------------
 # 2. 화면(HTML) 페이지 라우터
