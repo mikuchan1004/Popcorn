@@ -639,8 +639,27 @@ function buildRemovableMovieCard(item, deleteUrlPrefix, emptyTarget, emptyText) 
               }
             });
           }
-          grid.appendChild(panel);
-          loadMoviePoster(panel.querySelector('.poster'), rawId, item.title);
+      grid.appendChild(panel);
+
+          // 인물 프로필 사진 조회 (/api/catalog/person-profile -> /api/images/proxy)
+          if (rawId) {
+            const avatarEl = panel.querySelector('.person-avatar');
+            apiJson(`/api/catalog/person-profile?person_id=${encodeURIComponent(rawId)}`, { method: 'GET' })
+              .then((pRes) => {
+                const profileUrl = pRes.ok && pRes.data ? pRes.data.profile_url : '';
+                if (profileUrl && avatarEl && avatarEl.isConnected) {
+                  const img = document.createElement('img');
+                  img.alt = item.name || '인물 프로필';
+                  img.onload = () => {
+                    avatarEl.innerHTML = '';
+                    avatarEl.classList.add('has-photo');
+                    avatarEl.appendChild(img);
+                  };
+                  img.src = `/api/images/proxy?url=${encodeURIComponent(profileUrl)}`;
+                }
+              })
+              .catch(() => {});
+          }
         });
       } catch {
         renderMessage('서버와 연결할 수 없습니다.');
@@ -758,7 +777,28 @@ function buildRemovableMovieCard(item, deleteUrlPrefix, emptyTarget, emptyText) 
               }
             });
           }
-          grid.appendChild(panel);
+        grid.appendChild(panel);
+
+          // 인물 프로필 사진 조회 (/api/catalog/person-profile -> /api/images/proxy)
+          if (rawId) {
+            const avatarEl = panel.querySelector('.person-avatar');
+            apiJson(`/api/catalog/person-profile?person_id=${encodeURIComponent(rawId)}`, { method: 'GET' })
+              .then((pRes) => {
+                const profileUrl = pRes.ok && pRes.data ? pRes.data.profile_url : '';
+                if (profileUrl && avatarEl && avatarEl.isConnected) {
+                  const img = document.createElement('img');
+                  img.alt = item.name || '인물 프로필';
+                  img.onload = () => {
+                    avatarEl.innerHTML = '';
+                    avatarEl.classList.add('has-photo');
+                    avatarEl.appendChild(img);
+                  };
+                  img.onerror = () => img.remove();
+                  img.src = `/api/images/proxy?url=${encodeURIComponent(profileUrl)}`;
+                }
+              })
+              .catch(() => {});
+          }
         });
       } catch {
         renderMessage('서버와 연결할 수 없습니다.');
