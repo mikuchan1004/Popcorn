@@ -5,11 +5,15 @@
 프론트엔드 `static/js/kmrd-ui.js`가 호출하는 영화·인물 조회 주소들입니다.
 자세한 응답 구조 예시는 `docs/API_CONTRACT.md`와 `preview_support/preview-data.js`를 참고하세요.
 """
+import json
 import time
 from typing import Any, Dict, List, Optional
+from urllib.parse import urlencode
+from urllib.request import Request as UrlRequest, urlopen
 
 from fastapi import APIRouter, HTTPException, Query
 
+from backend.config import OMDB_API_KEY, TMDB_API_KEY, YOUTUBE_API_KEY
 from backend.db import query_all, query_one
 from backend.routers.common import not_ready
 
@@ -727,10 +731,155 @@ def catalog_movie(
         )
     return movie
 
+# ==================================================
+# 외부 API 공통 JSON 조회 및 영화 포스터/배경 조회 (STEP 15-03)
+# ==================================================
+EXTERNAL_MEDIA_TIMEOUT = 6
+ARTWORK_CACHE_TTL_SECONDS = 3600
+_artwork_cache: Dict[str, Dict[str, Any]] = {}
+
+
+def _fetch_external_json(url: str) -> Optional[Dict[str, Any]]:
+    """외부 API(TMDB/OMDb/YouTube)에서 JSON을 안전하게 조회합니다."""
+    req = UrlRequest(
+        url,
+        headers={
+            "User-Agent": "POPCORN-Media-Client/1.0",
+            "Accept": "application/json",
+        },
+    )
+    try:
+        with urlopen(req, timeout=EXTERNAL_MEDIA_TIMEOUT) as resp:
+            return json.loads(resp.read().decode("utf-8", errors="ignore"))
+    except Exception:
+        return None
+
+
+def _clean_media_title(value: Any) -> str:
+    text = str(value or "").strip()
+    if not text or text.upper() in ("UNKNOWN", "[UNKNOWN_TITLE_EN]", "N/A"):
+        return ""
+    return text
+
+
+def _search_tmdb_movie_artwork(title: str, original_title: str, year: str) -> Dict[str, str]:
+    if not TMDB_API_KEY:
+        return {"poster_url": "", "backdrop_url": "", "poster_source": ""}
+
+    queries: List[tuple[str, str]] = []
+    if original_title:
+        queries.append((original_title, "en-US"))
+    if title and title != original_title:
+        queries.append((title, "ko-KR"))
+
+    for query_text, lang in queries:
+        params = {
+            "api_key": TMDB_API_KEY,
+            "query": query_text,
+            "language": lang,
+            "include_adult": "false",
+        }
+        if year.isdigit():
+            params["year"] = year
+        data = _fetch_external_json(
+            "https://api.themoviedb.org/3/search/movie?" + urlencode(params)
+        )
+        results = (data or {}).get("results") or []
+        if not results and "year" in params:
+            params.pop("year", None)
+            data = _fetch_external_json(
+                "https://api.themoviedb.org/3/search/movie?" + urlencode(params)
+            )
+            results = (data or {}).get("results") or []
+
+        for item in results:
+            poster_path = item.get("poster_path") or ""
+            backdrop_path = item.get("backdrop_path") or ""
+            if poster_path or backdrop_path:
+                return {
+                    "poster_url": f"https://image.tmdb.org/t/p/w500{poster_path}" if poster_path else "",
+                    "backdrop_url": f"https://image.tmdb.org/t/p/w1280{backdrop_path}" if backdrop_path else "",
+                    "poster_source": "TMDB",
+                }
+
+    return {"poster_url": "", "backdrop_url": "", "poster_source": ""}
+
+
+def _search_omdb_movie_poster(title: str, original_title: str, year: str) -> str:
+    if not OMDB_API_KEY:
+        return ""
+    search_title = original_title or title
+    if not search_title:
+        return ""
+
+    params = {"apikey": OMDB_API_KEY, "t": search_title}
+    if year.isdigit():
+        params["y"] = year
+    data = _fetch_external_json("https://www.omdbapi.com/?" + urlencode(params))
+    poster = str((data or {}).get("Poster") or "").strip()
+    if poster.startswith("http") and poster.upper() != "N/A":
+        return poster
+    return ""
+
+
+def get_movie_artwork(movie_id: str) -> Optional[Dict[str, Any]]:
+    raw_id = str(movie_id or "").strip()
+    if not raw_id.isascii() or not raw_id.isdigit():
+        raise ValueError("영화 ID는 숫자만 입력할 수 있습니다.")
+
+    numeric_id = int(raw_id)
+    if numeric_id < 1:
+        raise ValueError("영화 ID는 1 이상의 숫자여야 합니다.")
+
+    cache_key = str(numeric_id)
+    now = time.monotonic()
+    cached = _artwork_cache.get(cache_key)
+    if cached and now < cached["expires_at"]:
+        return cached["data"]
+
+    row = query_one(
+        "SELECT movie_id, title, title_eng, year FROM movies WHERE movie_id = %s",
+        (numeric_id,),
+    )
+    if row is None:
+        return None
+
+    title = _clean_media_title(row.get("title"))
+    original_title = _clean_media_title(row.get("title_eng"))
+    year = str(row["year"]) if row.get("year") is not None else ""
+
+    art = _search_tmdb_movie_artwork(title, original_title, year)
+    if not art["poster_url"]:
+        omdb_poster = _search_omdb_movie_poster(title, original_title, year)
+        if omdb_poster:
+            art["poster_url"] = omdb_poster
+            art["poster_source"] = "OMDb"
+
+    result = {
+        "movie_id": cache_key,
+        "poster_url": art["poster_url"],
+        "backdrop_url": art["backdrop_url"],
+        "poster_source": art["poster_source"],
+    }
+    _artwork_cache[cache_key] = {
+        "expires_at": now + ARTWORK_CACHE_TTL_SECONDS,
+        "data": result,
+    }
+    return result
+
+
 @router.get("/artwork", summary="영화 포스터/배경 이미지 조회")
 def catalog_artwork(movie_id: str = Query(..., description="영화 ID")):
     """[목표 응답 키] poster_url, backdrop_url, poster_source"""
-    return not_ready("backend/routers/catalog.py", "영화 포스터 조회")
+    try:
+        result = get_movie_artwork(movie_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+
+    if result is None:
+        raise HTTPException(status_code=404, detail="해당 ID의 영화를 찾을 수 없습니다.")
+
+    return result
 
 # ==================================================
 # 인물 상세 정보 및 참여 영화 조회 함수
@@ -961,10 +1110,91 @@ def catalog_person_movies(
     return result
 
 
+# ==================================================
+# 인물 프로필 사진 조회 (STEP 15-04: TMDB 연동)
+# ==================================================
+PERSON_PROFILE_CACHE_TTL_SECONDS = 3600
+_person_profile_cache: Dict[str, Dict[str, Any]] = {}
+
+
+def _search_tmdb_person_profile(korean_name: str, original_name: str) -> str:
+    if not TMDB_API_KEY:
+        return ""
+
+    queries: List[tuple[str, str]] = []
+    if original_name:
+        queries.append((original_name, "en-US"))
+    if korean_name and korean_name != original_name:
+        queries.append((korean_name, "ko-KR"))
+
+    for query_text, lang in queries:
+        params = {
+            "api_key": TMDB_API_KEY,
+            "query": query_text,
+            "language": lang,
+            "include_adult": "false",
+        }
+        data = _fetch_external_json(
+            "https://api.themoviedb.org/3/search/person?" + urlencode(params)
+        )
+        results = (data or {}).get("results") or []
+        for item in results:
+            profile_path = item.get("profile_path") or ""
+            if profile_path:
+                return f"https://image.tmdb.org/t/p/w500{profile_path}"
+
+    return ""
+
+
+def get_person_profile(person_id: str) -> Optional[Dict[str, Any]]:
+    raw_id = str(person_id or "").strip()
+    if not raw_id.isascii() or not raw_id.isdigit():
+        raise ValueError("인물 ID는 숫자만 입력할 수 있습니다.")
+
+    numeric_id = int(raw_id)
+    if numeric_id < 1:
+        raise ValueError("인물 ID는 1 이상의 숫자여야 합니다.")
+
+    cache_key = str(numeric_id)
+    now = time.monotonic()
+    cached = _person_profile_cache.get(cache_key)
+    if cached and now < cached["expires_at"]:
+        return cached["data"]
+
+    row = query_one(
+        "SELECT people_id, korean, original FROM people WHERE people_id = %s",
+        (numeric_id,),
+    )
+    if row is None:
+        return None
+
+    korean_name = _clean_media_title(row.get("korean"))
+    original_name = _clean_media_title(row.get("original"))
+    profile_url = _search_tmdb_person_profile(korean_name, original_name)
+
+    result = {
+        "person_id": cache_key,
+        "profile_url": profile_url,
+        "profile_source": "TMDB" if profile_url else "",
+    }
+    _person_profile_cache[cache_key] = {
+        "expires_at": now + PERSON_PROFILE_CACHE_TTL_SECONDS,
+        "data": result,
+    }
+    return result
+
 @router.get("/person-profile", summary="인물 프로필 사진 조회")
 def catalog_person_profile(person_id: str = Query(..., description="인물 ID")):
     """[목표 응답 키] profile_url"""
-    return not_ready("backend/routers/catalog.py", "인물 프로필 사진 조회")
+    try:
+        result = get_person_profile(person_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+
+    if result is None:
+        raise HTTPException(status_code=404, detail="해당 ID의 인물을 찾을 수 없습니다.")
+
+    return result
 
 # ==================================================
 # 인물 참여 영화별 역할 분할 조회 함수 (STEP 09-04)
@@ -1076,6 +1306,180 @@ def catalog_person_roles(
 
     return result
 
+# ==================================================
+# 영화 예고편 후보 조회 (STEP 15-05: TMDB + YouTube 연동)
+# ==================================================
+TRAILER_CACHE_TTL_SECONDS = 3600
+_trailer_cache: Dict[str, Dict[str, Any]] = {}
+
+
+def _is_valid_youtube_id(video_id: str) -> bool:
+    if len(video_id) != 11:
+        return False
+    return all(ch.isalnum() or ch in ("_", "-") for ch in video_id)
+
+
+def _search_tmdb_movie_trailers(title: str, original_title: str, year: str) -> List[Dict[str, str]]:
+    if not TMDB_API_KEY:
+        return []
+
+    tmdb_id = None
+    queries: List[tuple[str, str]] = []
+    if original_title:
+        queries.append((original_title, "en-US"))
+    if title and title != original_title:
+        queries.append((title, "ko-KR"))
+
+    for query_text, lang in queries:
+        params = {
+            "api_key": TMDB_API_KEY,
+            "query": query_text,
+            "language": lang,
+            "include_adult": "false",
+        }
+        if year.isdigit():
+            params["year"] = year
+        data = _fetch_external_json(
+            "https://api.themoviedb.org/3/search/movie?" + urlencode(params)
+        )
+        results = (data or {}).get("results") or []
+        if not results and "year" in params:
+            params.pop("year", None)
+            data = _fetch_external_json(
+                "https://api.themoviedb.org/3/search/movie?" + urlencode(params)
+            )
+            results = (data or {}).get("results") or []
+        if results and results[0].get("id"):
+            tmdb_id = results[0]["id"]
+            break
+
+    if not tmdb_id:
+        return []
+
+    items: List[Dict[str, str]] = []
+    seen: set[str] = set()
+    for lang_code, short_lang in (("ko-KR", "ko"), ("en-US", "en")):
+        vdata = _fetch_external_json(
+            f"https://api.themoviedb.org/3/movie/{tmdb_id}/videos?"
+            + urlencode({"api_key": TMDB_API_KEY, "language": lang_code})
+        )
+        for v in (vdata or {}).get("results") or []:
+            if str(v.get("site") or "").lower() != "youtube":
+                continue
+            vid = str(v.get("key") or "").strip()
+            if not _is_valid_youtube_id(vid) or vid in seen:
+                continue
+            vtype = str(v.get("type") or "Trailer")
+            if vtype not in ("Trailer", "Teaser"):
+                continue
+            seen.add(vid)
+            items.append({
+                "youtube_id": vid,
+                "title": str(v.get("name") or f"{title or original_title} 예고편"),
+                "type": vtype,
+                "language": short_lang,
+            })
+
+    return items
+
+
+def _search_youtube_trailers(title: str, original_title: str, year: str) -> List[Dict[str, str]]:
+    if not YOUTUBE_API_KEY:
+        return []
+
+    base_title = original_title or title
+    if not base_title:
+        return []
+    q = f"{base_title} {year} official trailer".strip() if year.isdigit() else f"{base_title} official trailer"
+
+    params = {
+        "key": YOUTUBE_API_KEY,
+        "part": "snippet",
+        "type": "video",
+        "videoEmbeddable": "true",
+        "maxResults": "5",
+        "q": q,
+    }
+    data = _fetch_external_json(
+        "https://www.googleapis.com/youtube/v3/search?" + urlencode(params)
+    )
+    items: List[Dict[str, str]] = []
+    seen: set[str] = set()
+    for entry in (data or {}).get("items") or []:
+        vid = str((entry.get("id") or {}).get("videoId") or "").strip()
+        if not _is_valid_youtube_id(vid) or vid in seen:
+            continue
+        snippet = entry.get("snippet") or {}
+        seen.add(vid)
+        items.append({
+            "youtube_id": vid,
+            "title": str(snippet.get("title") or f"{title or original_title} 예고편"),
+            "type": "Trailer",
+            "language": "en" if original_title else "ko",
+        })
+    return items
+
+
+def get_movie_trailers(movie_id: str, failed_ids: Optional[set[str]] = None) -> Optional[Dict[str, Any]]:
+    raw_id = str(movie_id or "").strip()
+    if not raw_id.isascii() or not raw_id.isdigit():
+        raise ValueError("영화 ID는 숫자만 입력할 수 있습니다.")
+
+    numeric_id = int(raw_id)
+    if numeric_id < 1:
+        raise ValueError("영화 ID는 1 이상의 숫자여야 합니다.")
+
+    cache_key = str(numeric_id)
+    now = time.monotonic()
+    cached = _trailer_cache.get(cache_key)
+    if cached and now < cached["expires_at"]:
+        all_trailers = cached["trailers"]
+    else:
+        row = query_one(
+            "SELECT movie_id, title, title_eng, year FROM movies WHERE movie_id = %s",
+            (numeric_id,),
+        )
+        if row is None:
+            return None
+
+        title = _clean_media_title(row.get("title"))
+        original_title = _clean_media_title(row.get("title_eng"))
+        year = str(row["year"]) if row.get("year") is not None else ""
+
+        all_trailers = _search_tmdb_movie_trailers(title, original_title, year)
+        if not all_trailers:
+            all_trailers = _search_youtube_trailers(title, original_title, year)
+
+        _trailer_cache[cache_key] = {
+            "expires_at": now + TRAILER_CACHE_TTL_SECONDS,
+            "trailers": all_trailers,
+        }
+
+    excluded = failed_ids or set()
+    filtered = [t for t in all_trailers if t["youtube_id"] not in excluded]
+    return {
+        "source": "KMRD",
+        "kmrd_movie_id": cache_key,
+        "status": "ok",
+        "trailers": filtered,
+        "items": filtered,
+        "exhausted": len(filtered) == 0,
+    }
+
+
 @router.get("/trailers", summary="예고편 후보 조회")
-def catalog_trailers(movie_id: str = Query(default="")):
-    return not_ready("backend/routers/catalog.py", "예고편 조회")
+def catalog_trailers(
+    movie_id: str = Query(..., description="영화 ID"),
+    failed: str = Query(default="", description="재생 실패한 YouTube ID 목록(쉼표 구분)"),
+):
+    """[목표 응답 키] source='KMRD', kmrd_movie_id, status, trailers[{youtube_id, title, type, language}]"""
+    failed_set = {x.strip() for x in (failed or "").split(",") if x.strip()}
+    try:
+        result = get_movie_trailers(movie_id, failed_ids=failed_set)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+
+    if result is None:
+        raise HTTPException(status_code=404, detail="해당 ID의 영화를 찾을 수 없습니다.")
+
+    return result
