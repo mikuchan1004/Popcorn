@@ -118,7 +118,7 @@
             `;
         }).join('');
 
-        const wrap = document.createElement('div');
+      const wrap = document.createElement('div');
         wrap.dataset.aiLive = 'true';
         wrap.innerHTML = `
             <h3 class="purple-text">✦ POPCORN AI</h3>
@@ -127,6 +127,32 @@
             <div class="grid movies">${cardsHtml || '<p class="muted">조건에 맞는 영화가 없어요.</p>'}</div>
         `;
         responseBox.appendChild(wrap);
+
+        // 실제 영화 포스터 비동기 연동 (/api/catalog/artwork -> /api/images/proxy)
+        wrap.querySelectorAll('.poster[data-artwork]').forEach((posterEl) => {
+            const movieId = posterEl.dataset.artwork;
+            const title = posterEl.querySelector('b')?.textContent || '영화 포스터';
+            if (!movieId) return;
+            fetch(`/api/catalog/artwork?movie_id=${encodeURIComponent(movieId)}`, {
+                credentials: 'same-origin',
+            })
+                .then((res) => (res.ok ? res.json() : null))
+                .then((art) => {
+                    const url = art && art.poster_url ? String(art.poster_url).trim() : '';
+                    if (!url) return;
+                    const img = document.createElement('img');
+                    img.alt = title;
+                    img.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;object-fit:cover;border-radius:inherit;z-index:1;';
+                    img.onload = () => {
+                        posterEl.style.position = 'relative';
+                        posterEl.style.overflow = 'hidden';
+                        posterEl.appendChild(img);
+                    };
+                    img.onerror = () => img.remove();
+                    img.src = `/api/images/proxy?url=${encodeURIComponent(url)}`;
+                })
+                .catch(() => {});
+        });
     }
 
     form.addEventListener('submit', async (e) => {
@@ -284,16 +310,56 @@
                 const metaText = `${item.year || '-'} · ${genreText}`;
                 const dateText = item.created_at ? item.created_at.slice(0, 16) : '';
 
+               const palettes = [
+                    ['#993e25', '#d19b57'],
+                    ['#254344', '#80a4a3'],
+                    ['#303449', '#a8b7cd'],
+                    ['#4a2545', '#b57ba6'],
+                    ['#1f3a52', '#6fa3c7'],
+                    ['#3d3522', '#c2a86b'],
+                ];
+                const [p1, p2] = palettes[idx % palettes.length];
+                const posterTitle = item.original_title && item.original_title !== '[UNKNOWN_TITLE_EN]'
+                    ? item.original_title
+                    : item.title;
+
                 const card = document.createElement('div');
                 card.className = 'panel stack';
                 card.dataset.aiLive = 'true';
                 card.innerHTML = `
                     <span class="purple-text">✦ 추천 영화 ${idx + 1}${dateText ? ` · ${escapeHtml(dateText)}` : ''}</span>
+                    <div class="poster" data-artwork="${escapeHtml(movieId)}" style="--p1:${p1};--p2:${p2};max-width:180px;">
+                        <b>${escapeHtml(posterTitle)}</b>
+                        <small>POPCORN · MOVIE</small>
+                    </div>
                     <h3>${escapeHtml(item.title)}</h3>
                     <p class="muted">${escapeHtml(metaText)}</p>
                     <a class="btn purple" href="${escapeHtml(detailHref)}">영화 상세 보기</a>
                 `;
                 grid.appendChild(card);
+
+                const posterEl = card.querySelector('.poster[data-artwork]');
+                if (posterEl && movieId) {
+                    fetch(`/api/catalog/artwork?movie_id=${encodeURIComponent(String(movieId))}`, {
+                        credentials: 'same-origin',
+                    })
+                        .then((res) => (res.ok ? res.json() : null))
+                        .then((art) => {
+                            const url = art && art.poster_url ? String(art.poster_url).trim() : '';
+                            if (!url) return;
+                            const img = document.createElement('img');
+                            img.alt = item.title || '영화 포스터';
+                            img.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;object-fit:cover;border-radius:inherit;z-index:1;';
+                            img.onload = () => {
+                                posterEl.style.position = 'relative';
+                                posterEl.style.overflow = 'hidden';
+                                posterEl.appendChild(img);
+                            };
+                            img.onerror = () => img.remove();
+                            img.src = `/api/images/proxy?url=${encodeURIComponent(url)}`;
+                        })
+                        .catch(() => {});
+                }
             });
         } catch (err) {
             renderNoticeCard(
