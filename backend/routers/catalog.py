@@ -729,6 +729,22 @@ def catalog_movie(
             status_code=404,
             detail="해당 ID의 영화를 찾을 수 없습니다.",
         )
+
+    try:
+        art = get_movie_artwork(movie_id) or {}
+        movie["poster_url"] = art.get("poster_url", "")
+        movie["backdrop_url"] = art.get("backdrop_url", "")
+        movie["poster_source"] = art.get("poster_source", "")
+    except Exception:
+        pass
+
+    if include_trailer:
+        try:
+            trailer_res = get_movie_trailers(movie_id) or {}
+            movie["trailers"] = trailer_res.get("trailers", [])
+        except Exception:
+            pass
+
     return movie
 
 # ==================================================
@@ -737,7 +753,6 @@ def catalog_movie(
 EXTERNAL_MEDIA_TIMEOUT = 6
 ARTWORK_CACHE_TTL_SECONDS = 3600
 _artwork_cache: Dict[str, Dict[str, Any]] = {}
-
 
 def _fetch_external_json(url: str) -> Optional[Dict[str, Any]]:
     """외부 API(TMDB/OMDb/YouTube)에서 JSON을 안전하게 조회합니다."""

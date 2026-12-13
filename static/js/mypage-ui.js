@@ -16,7 +16,7 @@
     return file.endsWith('.html') ? file.slice(0, -5) : file;
   })();
 
-if (!['mypage', 'account', 'favorites', 'watchlist', 'favorite-people', 'add-movie', 'add-person'].includes(pageName)) {
+if (!['mypage', 'account', 'favorites', 'watchlist', 'favorite-people', 'add-movie', 'add-person', 'detail'].includes(pageName)) {
     return;
   }
 
@@ -702,6 +702,134 @@ function buildRemovableMovieCard(item, deleteUrlPrefix, emptyTarget, emptyText) 
     });
   }
 
+  // 5) 영화 상세 화면 관심목록·나의 평점 연동 (detail.html)
+  function initDetailActions() {
+    const movieId = new URLSearchParams(location.search).get('kmrd_movie');
+    if (!movieId) return;
+
+    const mainEl = document.querySelector('main');
+    if (!mainEl) return;
+
+    let boundBtn = null;
+
+    async function bindControls() {
+      const saveBtn = mainEl.querySelector('button[data-action="save"]');
+      const starBtns = Array.from(mainEl.querySelectorAll('button.star[data-action^="star:"]'));
+      const scoreEl = mainEl.querySelector('.stars b');
+      if (!saveBtn || saveBtn === boundBtn) return;
+      boundBtn = saveBtn;
+
+      let loggedIn = true;
+      let isWatchlist = false;
+      let myStars = 0;
+
+      const renderState = () => {
+        saveBtn.textContent = isWatchlist ? '✓ 관심 등록됨' : '＋ 관심목록 추가';
+        starBtns.forEach((btn, idx) => {
+          btn.classList.toggle('off', idx + 1 > myStars);
+        });
+        if (scoreEl) {
+          scoreEl.textContent = myStars > 0 ? `${myStars}.0` : '미등록';
+        }
+      };
+
+      try {
+        const [watchRes, rateRes] = await Promise.all([
+          apiJson('/api/mypage/watchlist', { method: 'GET' }),
+          apiJson('/api/mypage/ratings', { method: 'GET' }),
+        ]);
+
+        if (watchRes.status === 401 || rateRes.status === 401) {
+          loggedIn = false;
+        } else {
+          if (watchRes.ok && Array.isArray(watchRes.data.items)) {
+            isWatchlist = watchRes.data.items.some(
+              (item) => String(item.kmrd_movie_id || item.movie_id) === String(movieId)
+            );
+          }
+          if (rateRes.ok && Array.isArray(rateRes.data.items)) {
+            const found = rateRes.data.items.find(
+              (item) => String(item.kmrd_movie_id || item.movie_id) === String(movieId)
+            );
+            if (found && Number(found.rate) > 0) {
+              myStars = Math.max(1, Math.min(5, Math.round(Number(found.rate) / 2)));
+            }
+          }
+          renderState();
+        }
+      } catch {
+        // 초기 조회 실패 시 기본 UI 유지
+      }
+
+      saveBtn.addEventListener('click', async (e) => {
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        if (!loggedIn) {
+          notify('관심목록 기능은 로그인 후 이용할 수 있습니다.');
+          return;
+        }
+        saveBtn.disabled = true;
+        try {
+          const res = isWatchlist
+            ? await apiJson(`/api/mypage/watchlist/${encodeURIComponent(movieId)}`, { method: 'DELETE' })
+            : await apiJson('/api/mypage/watchlist', {
+                method: 'POST',
+                body: JSON.stringify({ movie_id: String(movieId) }),
+              });
+          if (res.status === 401) {
+            loggedIn = false;
+            notify('로그인 후 이용할 수 있습니다.');
+            return;
+          }
+          if (!res.ok) {
+            notify(res.data.detail || '관심목록 처리에 실패했습니다.');
+            return;
+          }
+          isWatchlist = !isWatchlist;
+          renderState();
+          notify(isWatchlist ? '관심가는 영화에 추가했습니다.' : '관심가는 영화에서 해제했습니다.');
+        } catch {
+          notify('서버 통신 중 오류가 발생했습니다.');
+        } finally {
+          saveBtn.disabled = false;
+        }
+      });
+
+      starBtns.forEach((btn) => {
+        btn.addEventListener('click', async (e) => {
+          e.preventDefault();
+          e.stopImmediatePropagation();
+          if (!loggedIn) {
+            notify('별점 등록은 로그인 후 이용할 수 있습니다.');
+            return;
+          }
+          const star = Number((btn.getAttribute('data-action') || '').split(':')[1]);
+          if (!star || star < 1 || star > 5) return;
+          const res = await apiJson('/api/mypage/ratings', {
+            method: 'POST',
+            body: JSON.stringify({ movie_id: String(movieId), rate: star * 2 }),
+          });
+          if (res.status === 401) {
+            loggedIn = false;
+            notify('로그인 후 이용할 수 있습니다.');
+            return;
+          }
+          if (!res.ok) {
+            notify(res.data.detail || '별점 저장에 실패했습니다.');
+            return;
+          }
+          myStars = star;
+          renderState();
+          notify(`나의 평점 ${star}.0점이 저장되었습니다.`);
+        });
+      });
+    }
+
+    bindControls();
+    const observer = new MutationObserver(() => bindControls());
+    observer.observe(mainEl, { childList: true, subtree: true });
+  }
+
   function start() {
     if (pageName === 'mypage') {
       initMypageHome();
@@ -717,6 +845,8 @@ function buildRemovableMovieCard(item, deleteUrlPrefix, emptyTarget, emptyText) 
       initAddMovieModal();
     } else if (pageName === 'add-person') {
       initAddPersonModal();
+    } else if (pageName === 'detail') {
+      initDetailActions();
     }
   }
 
