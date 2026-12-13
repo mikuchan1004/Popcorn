@@ -16,7 +16,7 @@
     return file.endsWith('.html') ? file.slice(0, -5) : file;
   })();
 
-if (!['mypage', 'account', 'favorites', 'watchlist', 'favorite-people', 'add-movie', 'add-person', 'detail'].includes(pageName)) {
+if (!['mypage', 'account', 'favorites', 'watchlist', 'favorite-people', 'add-movie', 'add-person', 'detail', 'person-films'].includes(pageName)) {
     return;
   }
 
@@ -71,6 +71,48 @@ if (!['mypage', 'account', 'favorites', 'watchlist', 'favorite-people', 'add-mov
         <a class="btn secondary" href="index.html">메인으로</a>
       </div>
     `;
+  }
+
+function loadMoviePoster(posterEl, movieId, title) {
+    if (!posterEl || !movieId) return;
+    apiJson(`/api/catalog/artwork?movie_id=${encodeURIComponent(String(movieId))}`, { method: 'GET' })
+      .then((res) => {
+        const posterUrl = res.ok && res.data ? res.data.poster_url : '';
+        if (posterUrl && posterEl.isConnected) {
+          const img = document.createElement('img');
+          img.src = `/api/images/proxy?url=${encodeURIComponent(posterUrl)}`;
+          img.alt = title || '영화 포스터';
+          img.onload = () => {
+            posterEl.innerHTML = '';
+            posterEl.classList.add('has-poster');
+            posterEl.appendChild(img);
+          };
+        }
+      })
+      .catch(() => {});
+  }
+
+  function buildMovieCard(item) {
+    const rawId = String(item.kmrd_movie_id || item.movie_id || '');
+    const movieId = encodeURIComponent(rawId);
+    const title = escHtml(item.title || '제목 없음');
+    const orig = escHtml(item.original_title || item.title || 'MOVIE');
+    const year = item.year ? escHtml(item.year) : '연도 미상';
+    const grade = item.grade ? ` · ${escHtml(item.grade)}` : '';
+    const a = document.createElement('a');
+    a.className = 'movie';
+    a.setAttribute('data-mypage-dynamic', '1');
+    a.href = `detail.html?kmrd_movie=${movieId}`;
+    a.innerHTML = `
+      <div class="poster" data-artwork="${escHtml(rawId)}" style="--p1:#293b51;--p2:#6b5b95">
+        <b>${orig}</b>
+        <small>POPCORN · MOVIE</small>
+      </div>
+      <h3>${title}</h3>
+      <small>${year}${grade}</small>
+    `;
+    loadMoviePoster(a.querySelector('.poster'), rawId, item.title);
+    return a;
   }
 
   function buildMovieCard(item) {
@@ -308,6 +350,7 @@ function buildRemovableMovieCard(item, deleteUrlPrefix, emptyTarget, emptyText) 
         }
       });
     }
+    loadMoviePoster(panel.querySelector('.poster'), rawId, item.title);
     return panel;
   }
 
@@ -364,7 +407,7 @@ function buildRemovableMovieCard(item, deleteUrlPrefix, emptyTarget, emptyText) 
     const grid = rightCol ? rightCol.querySelector('.grid.people-list') : null;
     if (!rightCol || !grid) return;
 
-    grid.querySelectorAll('[data-mypage-dynamic]').forEach((el) => el.remove());
+    grid.querySelectorAll(':scope > :not([data-review-only])').forEach((el) => el.remove());
 
     const res = await apiJson('/api/mypage/favorite-people', { method: 'GET' });
     if (res.status === 401) {
@@ -380,7 +423,7 @@ function buildRemovableMovieCard(item, deleteUrlPrefix, emptyTarget, emptyText) 
       grid.appendChild(errBox);
       return;
     }
-
+    grid.querySelectorAll(':scope > :not([data-review-only])').forEach((el) => el.remove());
     const emptyText = '아직 등록된 좋아하는 배우·감독이 없습니다.';
     const items = Array.isArray(res.data.items) ? res.data.items : [];
     if (items.length === 0) {
@@ -450,7 +493,27 @@ function buildRemovableMovieCard(item, deleteUrlPrefix, emptyTarget, emptyText) 
           }
         });
       }
-      grid.appendChild(panel);
+     grid.appendChild(panel);
+
+      // 인물 프로필 사진 조회 (/api/catalog/person-profile)
+      if (rawId) {
+        const avatarEl = panel.querySelector('.person-avatar');
+        apiJson(`/api/catalog/person-profile?person_id=${personId}`, { method: 'GET' })
+          .then((pRes) => {
+            const profileUrl = pRes.ok && pRes.data ? pRes.data.profile_url : '';
+            if (profileUrl && avatarEl && avatarEl.isConnected) {
+              const img = document.createElement('img');
+              img.src = `/api/images/proxy?url=${encodeURIComponent(profileUrl)}`;
+              img.alt = item.name || item.korean || '인물 프로필';
+              img.onload = () => {
+                avatarEl.innerHTML = '';
+                avatarEl.classList.add('has-photo');
+                avatarEl.appendChild(img);
+              };
+            }
+          })
+          .catch(() => {});
+      }
     });
   }
 
@@ -577,6 +640,7 @@ function buildRemovableMovieCard(item, deleteUrlPrefix, emptyTarget, emptyText) 
             });
           }
           grid.appendChild(panel);
+          loadMoviePoster(panel.querySelector('.poster'), rawId, item.title);
         });
       } catch {
         renderMessage('서버와 연결할 수 없습니다.');
@@ -830,6 +894,99 @@ function buildRemovableMovieCard(item, deleteUrlPrefix, emptyTarget, emptyText) 
     observer.observe(mainEl, { childList: true, subtree: true });
   }
 
+  // 6) 인물 참여작 화면 좋아하는 인물 버튼 연동 (person-films.html)
+  function initPersonFavoriteAction() {
+    const params = new URLSearchParams(location.search);
+    const personId = params.get('kmrd_person') || params.get('person');
+    if (!personId) return;
+
+    const mainEl = document.querySelector('main');
+    if (!mainEl) return;
+
+    let boundBtn = null;
+    let loggedIn = true;
+    let isFav = false;
+    let initialized = false;
+
+    const renderBtn = (btn) => {
+      if (!btn) return;
+      btn.textContent = isFav ? '♥ 좋아하는 인물 해제' : '♡ 좋아하는 인물 추가';
+    };
+
+    async function loadInitialState(btn) {
+      if (initialized) {
+        renderBtn(btn);
+        return;
+      }
+      initialized = true;
+      try {
+        const res = await apiJson('/api/mypage/favorite-people', { method: 'GET' });
+        if (res.status === 401) {
+          loggedIn = false;
+          isFav = false;
+        } else if (res.ok && Array.isArray(res.data.items)) {
+          isFav = res.data.items.some(
+            (item) => String(item.kmrd_person_id || item.person_id) === String(personId)
+          );
+        }
+      } catch {
+        // 초기 조회 실패 시 기본 상태 유지
+      }
+      renderBtn(boundBtn || btn);
+    }
+
+    function bindButton() {
+      const btn = mainEl.querySelector('#kfav');
+      if (!btn || btn === boundBtn) return;
+      boundBtn = btn;
+
+      renderBtn(btn);
+      loadInitialState(btn);
+
+      // 기존 kmrd-ui.js의 로컬 onclick 핸들러를 실제 DB API 호출로 대체
+      btn.onclick = async (e) => {
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        if (!loggedIn) {
+          notify('좋아하는 인물 기능은 로그인 후 이용할 수 있습니다.');
+          return;
+        }
+        btn.disabled = true;
+        try {
+          const res = isFav
+            ? await apiJson(`/api/mypage/favorite-people/${encodeURIComponent(personId)}`, {
+                method: 'DELETE',
+              })
+            : await apiJson('/api/mypage/favorite-people', {
+                method: 'POST',
+                body: JSON.stringify({ person_id: String(personId) }),
+              });
+
+          if (res.status === 401) {
+            loggedIn = false;
+            notify('로그인 후 이용할 수 있습니다.');
+            return;
+          }
+          if (!res.ok) {
+            notify(res.data.detail || '좋아하는 인물 처리에 실패했습니다.');
+            return;
+          }
+          isFav = !isFav;
+          renderBtn(btn);
+          notify(isFav ? '좋아하는 배우에 추가했습니다.' : '좋아하는 배우에서 해제했습니다.');
+        } catch {
+          notify('서버 통신 중 오류가 발생했습니다.');
+        } finally {
+          btn.disabled = false;
+        }
+      };
+    }
+
+    bindButton();
+    const observer = new MutationObserver(() => bindButton());
+    observer.observe(mainEl, { childList: true, subtree: true });
+  }
+
   function start() {
     if (pageName === 'mypage') {
       initMypageHome();
@@ -847,6 +1004,8 @@ function buildRemovableMovieCard(item, deleteUrlPrefix, emptyTarget, emptyText) 
       initAddPersonModal();
     } else if (pageName === 'detail') {
       initDetailActions();
+    } else if (pageName === 'person-films') {
+      initPersonFavoriteAction();
     }
   }
 
