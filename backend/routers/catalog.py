@@ -827,6 +827,12 @@ def _expand_title_variants(raw_title: str) -> List[str]:
             if len(head) >= 2:
                 _add(head)
 
+    if "," in text:
+        for part in text.split(","):
+            cleaned = part.strip()
+            if len(cleaned) >= 2 and cleaned.lower() not in ("the", "a", "an"):
+                _add(cleaned)
+
     return variants
 
 
@@ -869,13 +875,13 @@ def _score_tmdb_candidate(
     is_korean_movie: bool,
 ) -> tuple[float, float]:
     cand_titles = [
-        str(item.get("title") or "").strip(),
-        str(item.get("original_title") or "").strip(),
+        str(item.get("title") or item.get("name") or "").strip(),
+        str(item.get("original_title") or item.get("original_name") or "").strip(),
     ]
     title_score = _score_title_pair(cand_titles, target_titles)
     score = title_score
 
-    cand_year = _extract_release_year(item.get("release_date"))
+    cand_year = _extract_release_year(item.get("release_date") or item.get("first_air_date"))
     if target_year is not None and cand_year is not None:
         diff = abs(cand_year - target_year)
         if diff == 0:
@@ -981,12 +987,66 @@ def _extract_kr_release_and_grade(detail: Dict[str, Any]) -> tuple[str, str]:
     return release_date, grade
 
 
-def _find_best_tmdb_movie(
+def _fetch_tmdb_tv_detail_ko(tmdb_id: int) -> Dict[str, Any]:
+    """TMDB TV 시리즈의 한국어 상세 정보와 관람등급을 조회합니다."""
+    if not TMDB_API_KEY or tmdb_id < 1:
+        return {}
+    params = {
+        "api_key": TMDB_API_KEY,
+        "language": "ko-KR",
+        "append_to_response": "content_ratings",
+    }
+    return _fetch_external_json(
+        f"https://api.themoviedb.org/3/tv/{tmdb_id}?" + urlencode(params)
+    ) or {}
+
+
+def _map_tmdb_tv_rating_to_kr(rating: str, country_code: str) -> str:
+    """TMDB TV 관람등급 코드를 한국 등급 표기로 변환합니다."""
+    raw = str(rating or "").strip()
+    if not raw:
+        return ""
+    if country_code == "KR":
+        return _map_tmdb_certification_to_kr(raw, "KR")
+    if country_code == "US":
+        upper = raw.upper()
+        if upper in ("TV-G", "TV-Y", "TV-Y7"):
+            return "전체 관람가"
+        if upper == "TV-PG":
+            return "12세 관람가"
+        if upper == "TV-14":
+            return "15세 관람가"
+        if upper == "TV-MA":
+            return "청소년 관람불가"
+    return ""
+
+
+def _extract_kr_tv_release_and_grade(detail: Dict[str, Any]) -> tuple[str, str]:
+    """TMDB TV 상세 응답에서 첫 방영일(YYYY-MM-DD)과 한국 기준 관람등급을 추출합니다."""
+    release_date = str(detail.get("first_air_date") or "").strip()[:10]
+    if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", release_date):
+        release_date = ""
+
+    blocks = (detail.get("content_ratings") or {}).get("results") or []
+    ratings_by_iso = {
+        str(entry.get("iso_3166_1") or "").upper(): str(entry.get("rating") or "").strip()
+        for entry in blocks
+    }
+    grade = _map_tmdb_tv_rating_to_kr(ratings_by_iso.get("KR", ""), "KR")
+    if not grade:
+        grade = _map_tmdb_tv_rating_to_kr(ratings_by_iso.get("US", ""), "US")
+
+    return release_date, grade
+
+
+def _find_best_tmdb_media(
+    media_type: str,
     title: str,
     original_title: str,
     year: str,
     countries: Optional[List[str]] = None,
 ) -> tuple[Optional[Dict[str, Any]], str]:
+    """TMDB 영화(/search/movie) 또는 TV 시리즈(/search/tv)에서 가장 일치하는 항목을 찾습니다."""
     if not TMDB_API_KEY:
         return None, ""
 
@@ -1021,6 +1081,9 @@ def _find_best_tmdb_movie(
             seen_q.add(key)
             unique_queries.append((q, lang))
 
+    search_endpoint = "https://api.themoviedb.org/3/search/tv" if media_type == "tv" else "https://api.themoviedb.org/3/search/movie"
+    year_param_key = "first_air_date_year" if media_type == "tv" else "year"
+
     best_score = -999.0
     best_title_score = 0.0
     best_item: Optional[Dict[str, Any]] = None
@@ -1034,17 +1097,17 @@ def _find_best_tmdb_movie(
             "include_adult": "false",
         }
         if target_year is not None:
-            params["year"] = str(target_year)
+            params[year_param_key] = str(target_year)
 
         data = _fetch_external_json(
-            "https://api.themoviedb.org/3/search/movie?" + urlencode(params)
+            f"{search_endpoint}?" + urlencode(params)
         )
         results = (data or {}).get("results") or []
 
         if target_year is not None and not results:
-            params.pop("year", None)
+            params.pop(year_param_key, None)
             data = _fetch_external_json(
-                "https://api.themoviedb.org/3/search/movie?" + urlencode(params)
+                f"{search_endpoint}?" + urlencode(params)
             )
             results = (data or {}).get("results") or []
 
@@ -1059,13 +1122,32 @@ def _find_best_tmdb_movie(
         if best_item and best_score >= 95.0 and best_item.get("poster_path"):
             break
 
-    if best_item is None:
+    if best_item is None or best_title_score < 25.0:
         return None, ""
     if target_year is not None and best_score < 55.0:
         return None, ""
     if target_year is None and best_title_score < 50.0:
         return None, ""
     return best_item, best_lang
+
+
+def _find_best_tmdb_movie(
+    title: str,
+    original_title: str,
+    year: str,
+    countries: Optional[List[str]] = None,
+) -> tuple[Optional[Dict[str, Any]], str]:
+    return _find_best_tmdb_media("movie", title, original_title, year, countries=countries)
+
+
+def _find_best_tmdb_tv(
+    title: str,
+    original_title: str,
+    year: str,
+    countries: Optional[List[str]] = None,
+) -> tuple[Optional[Dict[str, Any]], str]:
+    """TMDB TV 시리즈에서 가장 일치하는 항목을 찾습니다."""
+    return _find_best_tmdb_media("tv", title, original_title, year, countries=countries)
 
 
 def _find_uploaded_movie_poster(movie_id: int) -> str:
@@ -1094,21 +1176,31 @@ def _search_tmdb_movie_artwork(
         "release_date": "",
         "grade": "",
     }
+    media_type = "movie"
     best_item, _ = _find_best_tmdb_movie(title, original_title, year, countries=countries)
+    if best_item is None:
+        media_type = "tv"
+        best_item, _ = _find_best_tmdb_tv(title, original_title, year, countries=countries)
     if best_item is None:
         return empty
 
     poster_path = best_item.get("poster_path") or ""
     backdrop_path = best_item.get("backdrop_path") or ""
     overview = str(best_item.get("overview") or "").strip()
-    release_date = str(best_item.get("release_date") or "").strip()[:10]
+    date_raw = best_item.get("first_air_date") if media_type == "tv" else best_item.get("release_date")
+    release_date = str(date_raw or "").strip()[:10]
     if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", release_date):
         release_date = ""
     grade = ""
 
     tmdb_id = best_item.get("id")
     if isinstance(tmdb_id, int) and tmdb_id > 0:
-        ko_detail = _fetch_tmdb_movie_detail_ko(tmdb_id)
+        if media_type == "tv":
+            ko_detail = _fetch_tmdb_tv_detail_ko(tmdb_id)
+            kr_rdate, kr_grade = _extract_kr_tv_release_and_grade(ko_detail)
+        else:
+            ko_detail = _fetch_tmdb_movie_detail_ko(tmdb_id)
+            kr_rdate, kr_grade = _extract_kr_release_and_grade(ko_detail)
         ko_overview = str(ko_detail.get("overview") or "").strip()
         if ko_overview:
             overview = ko_overview
@@ -1116,7 +1208,6 @@ def _search_tmdb_movie_artwork(
             poster_path = ko_detail["poster_path"]
         if not backdrop_path and ko_detail.get("backdrop_path"):
             backdrop_path = ko_detail["backdrop_path"]
-        kr_rdate, kr_grade = _extract_kr_release_and_grade(ko_detail)
         if kr_rdate:
             release_date = kr_rdate
         if kr_grade:
@@ -1140,15 +1231,18 @@ def _search_omdb_movie_info(title: str, original_title: str, year: str) -> Dict[
 
     target_year = int(year) if year.isdigit() else None
     search_candidates = _expand_title_variants(original_title) + _expand_title_variants(title)
+    target_titles = list(dict.fromkeys(search_candidates))
     seen = set()
     ordered_titles: List[str] = []
     for cand in search_candidates:
+        if not re.search(r"[A-Za-z]", cand):
+            continue
         key = cand.lower()
         if key not in seen:
             seen.add(key)
             ordered_titles.append(cand)
 
-    for search_title in ordered_titles[:3]:
+    for search_title in ordered_titles[:5]:
         params = {"apikey": OMDB_API_KEY, "t": search_title, "plot": "full"}
         if target_year is not None:
             params["y"] = str(target_year)
@@ -1159,6 +1253,10 @@ def _search_omdb_movie_info(title: str, original_title: str, year: str) -> Dict[
             data = _fetch_external_json("https://www.omdbapi.com/?" + urlencode(params)) or {}
 
         if str(data.get("Response", "")).lower() != "true":
+            continue
+
+        omdb_title = str(data.get("Title") or "").strip()
+        if _score_title_pair([omdb_title], target_titles) < 25.0:
             continue
 
         omdb_year = _extract_release_year(data.get("Year"))
