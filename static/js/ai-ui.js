@@ -18,6 +18,7 @@
     const responseBox = document.getElementById('chatResponse');
     const newChatBtn = document.querySelector('button[data-action="new-chat"]');
     const chatSection = document.querySelector('section.panel.chat');
+    const sideAside = document.querySelector('aside.panel.side');
 
     if (!form || !input || !responseBox) return;
 
@@ -182,6 +183,7 @@
                 return;
             }
             renderResult(data);
+            loadChatHistory(false);
             input.value = '';
         } catch (err) {
             renderError('서버와 연결할 수 없어요. FastAPI 서버가 실행 중인지 확인해 주세요.');
@@ -200,8 +202,66 @@
         });
     }
 
-    // 초기 안내 문구 표시
-    renderInitialMessage();
+ function renderChatSidebar(chats) {
+        if (!sideAside) return;
+        sideAside.querySelectorAll('[data-ai-history="true"]').forEach(el => el.remove());
+
+        if (!chats.length) {
+            const empty = document.createElement('p');
+            empty.className = 'muted';
+            empty.dataset.aiHistory = 'true';
+            empty.style.cssText = 'font-size:12px;margin:4px 0 0;';
+            empty.textContent = '저장된 채팅 기록이 없어요.';
+            sideAside.appendChild(empty);
+            return;
+        }
+
+        chats.forEach((chat) => {
+            const a = document.createElement('a');
+            a.href = '#';
+            a.dataset.aiHistory = 'true';
+            a.textContent = chat.prompt.length > 18 ? `${chat.prompt.slice(0, 18)}…` : chat.prompt;
+            a.title = chat.prompt;
+            a.addEventListener('click', (e) => {
+                e.preventDefault();
+                clearLiveResult();
+                renderUserBubble(chat.prompt);
+                renderResult(chat);
+            });
+            sideAside.appendChild(a);
+        });
+    }
+
+    async function loadChatHistory(restoreLatest = true) {
+        try {
+            const res = await fetch('/api/ai/chats?limit=20', {
+                method: 'GET',
+                credentials: 'same-origin',
+            });
+            if (!res.ok) {
+                if (restoreLatest) renderInitialMessage();
+                return;
+            }
+            const data = await res.json().catch(() => ({}));
+            const chats = Array.isArray(data.items) ? data.items : [];
+            renderChatSidebar(chats);
+
+            if (restoreLatest) {
+                if (chats.length > 0) {
+                    clearLiveResult();
+                    renderUserBubble(chats[0].prompt);
+                    renderResult(chats[0]);
+                } else {
+                    renderInitialMessage();
+                }
+            }
+        } catch {
+            if (restoreLatest) renderInitialMessage();
+        }
+    }
+
+    // 페이지 진입 시 DB 채팅 기록 불러오기 및 최근 대화 복원
+    loadChatHistory(true);
 })();
 
 /**
