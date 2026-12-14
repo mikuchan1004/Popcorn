@@ -581,3 +581,223 @@ def delete_admin_notice(notice_id: int, request: Request):
         "notice_id": notice_id,
         "deleted": True,
     }
+
+class AdminMovieRequest(BaseModel):
+    title: str
+    original_title: Optional[str] = ""
+    genres: Optional[str] = ""
+    year: Optional[str] = ""
+    release_date: Optional[str] = ""
+    countries: Optional[str] = ""
+    grade: Optional[str] = ""
+
+
+def _split_csv_or_slash(raw: Optional[str]) -> list[str]:
+    text = str(raw or "").replace(",", "/")
+    result: list[str] = []
+    for part in text.split("/"):
+        item = part.strip()
+        if item and item not in result:
+            result.append(item)
+    return result
+
+
+def _parse_movie_year(raw_year: Optional[str], raw_date: Optional[str]) -> Optional[int]:
+    y_text = str(raw_year or "").strip()
+    if not y_text and raw_date:
+        d_text = str(raw_date).strip()
+        if len(d_text) >= 4 and d_text[:4].isdigit():
+            y_text = d_text[:4]
+    if not y_text:
+        return None
+    if not y_text.isdigit():
+        raise HTTPException(status_code=422, detail="제작년도는 숫자로 입력해 주세요.")
+    val = int(y_text)
+    if val < 1880 or val > 2100:
+        raise HTTPException(status_code=422, detail="제작년도는 1880~2100 사이로 입력해 주세요.")
+    return val
+
+
+def _sync_movie_genres_and_countries(cursor, movie_id: int, genres_list: list[str], countries_list: list[str]) -> None:
+    cursor.execute("DELETE FROM movie_genres WHERE movie_id = %s", (movie_id,))
+    for g_name in genres_list:
+        g_name = g_name[:50]
+        cursor.execute("SELECT genre_id FROM genres WHERE genre_name = %s", (g_name,))
+        g_row = cursor.fetchone()
+        if g_row:
+            genre_id = int(g_row["genre_id"])
+        else:
+            cursor.execute("INSERT INTO genres (genre_name) VALUES (%s)", (g_name,))
+            genre_id = int(cursor.lastrowid)
+        cursor.execute(
+            "INSERT INTO movie_genres (movie_id, genre_id) VALUES (%s, %s)",
+            (movie_id, genre_id),
+        )
+
+    cursor.execute("DELETE FROM movie_countries WHERE movie_id = %s", (movie_id,))
+    for c_name in countries_list:
+        cursor.execute(
+            "INSERT INTO movie_countries (movie_id, country) VALUES (%s, %s)",
+            (movie_id, c_name[:100]),
+        )
+
+
+@router.get("/movies/{movie_id}", summary="관리자 영화 단건 조회")
+def get_admin_movie(movie_id: int, request: Request):
+    require_admin(request)
+    if movie_id < 1:
+        raise HTTPException(status_code=400, detail="영화 ID는 1 이상의 정수여야 합니다.")
+
+    row = query_one(
+        "SELECT movie_id, title, title_eng, year, grade, rating_country FROM movies WHERE movie_id = %s",
+        (movie_id,),
+    )
+    if row is None:
+        raise HTTPException(status_code=404, detail="해당 영화를 찾을 수 없습니다.")
+
+    g_rows = query_all(
+        """
+        SELECT g.genre_name
+        FROM movie_genres mg
+        JOIN genres g ON g.genre_id = mg.genre_id
+        WHERE mg.movie_id = %s
+        ORDER BY g.genre_name ASC
+        """,
+        (movie_id,),
+    )
+    c_rows = query_all(
+        "SELECT country FROM movie_countries WHERE movie_id = %s ORDER BY movie_country_id ASC",
+        (movie_id,),
+    )
+    return {
+        "ok": True,
+        "movie_id": int(row["movie_id"]),
+        "kmrd_movie_id": str(row["movie_id"]),
+        "title": row.get("title") or "",
+        "original_title": row.get("title_eng") or "",
+        "year": str(row["year"]) if row.get("year") is not None else "",
+        "grade": row.get("grade") or "",
+        "genres": [r["genre_name"] for r in g_rows],
+        "countries": [r["country"] for r in c_rows],
+    }
+
+
+@router.post("/movies", summary="관리자 영화 등록")
+def create_admin_movie(body: AdminMovieRequest, request: Request):
+    require_admin(request)
+
+    title = (body.title or "").strip()
+    if not title or len(title) > 255:
+        raise HTTPException(status_code=422, detail="영화 제목(한국)은 1자 이상 255자 이하로 입력해 주세요.")
+
+    title_eng = (body.original_title or "").strip()[:255] or None
+    year_val = _parse_movie_year(body.year, body.release_date)
+    grade = (body.grade or "").strip()[:50] or "UNKNOWN"
+    genres_list = _split_csv_or_slash(body.genres)
+    countries_list = _split_csv_or_slash(body.countries)
+
+    with get_db_connection() as conn:
+        try:
+            with conn.cursor() as cursor:
+                cursor.execute("SELECT COALESCE(MAX(movie_id), 0) + 1 AS next_id FROM movies FOR UPDATE")
+                next_id = int(cursor.fetchone()["next_id"])
+                cursor.execute(
+                    """
+                    INSERT INTO movies (movie_id, title, title_eng, year, grade, rating_country)
+                    VALUES (%s, %s, %s, %s, %s, %s)
+                    """,
+                    (next_id, title, title_eng, year_val, grade, "KR"),
+                )
+                _sync_movie_genres_and_countries(cursor, next_id, genres_list, countries_list)
+            conn.commit()
+        except Exception:
+            conn.rollback()
+            raise
+
+    return {
+        "ok": True,
+        "movie_id": next_id,
+        "kmrd_movie_id": str(next_id),
+        "title": title,
+    }
+
+
+@router.put("/movies/{movie_id}", summary="관리자 영화 수정")
+def update_admin_movie(movie_id: int, body: AdminMovieRequest, request: Request):
+    require_admin(request)
+    if movie_id < 1:
+        raise HTTPException(status_code=400, detail="영화 ID는 1 이상의 정수여야 합니다.")
+
+    existing = query_one("SELECT movie_id FROM movies WHERE movie_id = %s", (movie_id,))
+    if existing is None:
+        raise HTTPException(status_code=404, detail="해당 영화를 찾을 수 없습니다.")
+
+    title = (body.title or "").strip()
+    if not title or len(title) > 255:
+        raise HTTPException(status_code=422, detail="영화 제목(한국)은 1자 이상 255자 이하로 입력해 주세요.")
+
+    title_eng = (body.original_title or "").strip()[:255] or None
+    year_val = _parse_movie_year(body.year, body.release_date)
+    grade = (body.grade or "").strip()[:50] or "UNKNOWN"
+    genres_list = _split_csv_or_slash(body.genres)
+    countries_list = _split_csv_or_slash(body.countries)
+
+    with get_db_connection() as conn:
+        try:
+            with conn.cursor() as cursor:
+                cursor.execute(
+                    """
+                    UPDATE movies
+                    SET title = %s, title_eng = %s, year = %s, grade = %s
+                    WHERE movie_id = %s
+                    """,
+                    (title, title_eng, year_val, grade, movie_id),
+                )
+                _sync_movie_genres_and_countries(cursor, movie_id, genres_list, countries_list)
+            conn.commit()
+        except Exception:
+            conn.rollback()
+            raise
+
+    return {
+        "ok": True,
+        "movie_id": movie_id,
+        "kmrd_movie_id": str(movie_id),
+        "title": title,
+    }
+
+
+@router.delete("/movies/{movie_id}", summary="관리자 영화 삭제")
+def delete_admin_movie(movie_id: int, request: Request):
+    require_admin(request)
+    if movie_id < 1:
+        raise HTTPException(status_code=400, detail="영화 ID는 1 이상의 정수여야 합니다.")
+
+    existing = query_one("SELECT movie_id FROM movies WHERE movie_id = %s", (movie_id,))
+    if existing is None:
+        raise HTTPException(status_code=404, detail="해당 영화를 찾을 수 없습니다.")
+
+    with get_db_connection() as conn:
+        try:
+            with conn.cursor() as cursor:
+                for tbl in (
+                    "movie_genres",
+                    "movie_countries",
+                    "castings",
+                    "user_movies",
+                    "ratings",
+                    "recommended_movies",
+                    "kmrd_ratings",
+                ):
+                    cursor.execute(f"DELETE FROM {tbl} WHERE movie_id = %s", (movie_id,))
+                cursor.execute("DELETE FROM movies WHERE movie_id = %s", (movie_id,))
+            conn.commit()
+        except Exception:
+            conn.rollback()
+            raise
+
+    return {
+        "ok": True,
+        "movie_id": movie_id,
+        "deleted": True,
+    }
