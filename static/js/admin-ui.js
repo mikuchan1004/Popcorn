@@ -840,6 +840,7 @@
       if (f.origEl) f.origEl.value = data.original_title || '';
       if (f.genresEl) f.genresEl.value = Array.isArray(data.genres) ? data.genres.join('/') : '';
       if (f.yearEl) f.yearEl.value = data.year || '';
+      if (f.dateEl) f.dateEl.value = data.release_date || '';
       if (f.countriesEl) f.countriesEl.value = Array.isArray(data.countries) ? data.countries.join('/') : '';
       if (f.gradeEl) f.gradeEl.value = data.grade || '';
     } catch {

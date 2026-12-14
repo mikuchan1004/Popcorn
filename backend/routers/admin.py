@@ -602,6 +602,17 @@ def _split_csv_or_slash(raw: Optional[str]) -> list[str]:
     return result
 
 
+from datetime import date as _date
+
+def _parse_release_date(raw_date: Optional[str]) -> Optional[str]:
+    text = str(raw_date or "").strip()
+    if not text:
+        return None
+    try:
+        return _date.fromisoformat(text).isoformat()
+    except ValueError:
+        raise HTTPException(status_code=422, detail="상영일은 YYYY-MM-DD 형식으로 입력해 주세요.")
+
 def _parse_movie_year(raw_year: Optional[str], raw_date: Optional[str]) -> Optional[int]:
     y_text = str(raw_year or "").strip()
     if not y_text and raw_date:
@@ -649,7 +660,7 @@ def get_admin_movie(movie_id: int, request: Request):
         raise HTTPException(status_code=400, detail="영화 ID는 1 이상의 정수여야 합니다.")
 
     row = query_one(
-        "SELECT movie_id, title, title_eng, year, grade, rating_country FROM movies WHERE movie_id = %s",
+        "SELECT movie_id, title, title_eng, year, release_date, grade, rating_country FROM movies WHERE movie_id = %s",
         (movie_id,),
     )
     if row is None:
@@ -676,6 +687,7 @@ def get_admin_movie(movie_id: int, request: Request):
         "title": row.get("title") or "",
         "original_title": row.get("title_eng") or "",
         "year": str(row["year"]) if row.get("year") is not None else "",
+        "release_date": row["release_date"].isoformat() if hasattr(row.get("release_date"), "isoformat") else str(row.get("release_date") or ""),
         "grade": row.get("grade") or "",
         "genres": [r["genre_name"] for r in g_rows],
         "countries": [r["country"] for r in c_rows],
@@ -703,10 +715,10 @@ def create_admin_movie(body: AdminMovieRequest, request: Request):
                 next_id = int(cursor.fetchone()["next_id"])
                 cursor.execute(
                     """
-                    INSERT INTO movies (movie_id, title, title_eng, year, grade, rating_country)
-                    VALUES (%s, %s, %s, %s, %s, %s)
+                    INSERT INTO movies (movie_id, title, title_eng, year, release_date, grade, rating_country)
+                    VALUES (%s, %s, %s, %s, %s, %s, %s)
                     """,
-                    (next_id, title, title_eng, year_val, grade, "KR"),
+                    (next_id, title, title_eng, year_val, _parse_release_date(body.release_date), grade, "KR"),
                 )
                 _sync_movie_genres_and_countries(cursor, next_id, genres_list, countries_list)
             conn.commit()
@@ -748,10 +760,10 @@ def update_admin_movie(movie_id: int, body: AdminMovieRequest, request: Request)
                 cursor.execute(
                     """
                     UPDATE movies
-                    SET title = %s, title_eng = %s, year = %s, grade = %s
+                    SET title = %s, title_eng = %s, year = %s, release_date = %s, grade = %s
                     WHERE movie_id = %s
                     """,
-                    (title, title_eng, year_val, grade, movie_id),
+                    (title, title_eng, year_val, _parse_release_date(body.release_date), grade, movie_id),
                 )
                 _sync_movie_genres_and_countries(cursor, movie_id, genres_list, countries_list)
             conn.commit()

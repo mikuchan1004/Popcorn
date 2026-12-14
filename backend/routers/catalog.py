@@ -90,6 +90,7 @@ def _build_movie_card(
         "title": row.get("title") or "",
         "original_title": row.get("title_eng") or "",
         "year": str(row["year"]) if row.get("year") is not None else "",
+        "release_date": row["release_date"].isoformat() if hasattr(row.get("release_date"), "isoformat") else str(row.get("release_date") or ""),
         "genres": genres_map.get(mid, []),
         "countries": countries_map.get(mid, []),
         "grade": row.get("grade") or "",
@@ -118,6 +119,7 @@ def _load_home_data() -> Dict[str, Any]:
             m.title,
             m.title_eng,
             m.year,
+            m.release_date,
             m.grade,
             r.rating_count,
             r.rating_avg
