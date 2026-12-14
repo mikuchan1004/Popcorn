@@ -1,119 +1,124 @@
-# P.O.P.C.O.R.N (팝콘) 프로젝트 인수인계서
+# 🍿 P.O.P.C.O.R.N (팝콘) 프로젝트 인수인계서
 
 > **작성일:** 2026-12-14  
-> **대상 저장소:** `https://github.com/mikuchan1004/Popcorn.git` (`main` 브랜치)  
+> **프로젝트 저장소:** `https://github.com/mikuchan1004/Popcorn.git` (`main` 브랜치)  
 > **현재 앱 버전:** `1.0.22` (`POPCORN 백엔드 개발 서버`)
 
-이 문서는 **P.O.P.C.O.R.N(팝콘)** 웹 서비스의 전체 구조, 실행 방법, 백엔드 API, 데이터베이스, 프론트엔드 템플릿, 운영·보안 주의사항을 정리한 인수인계서입니다. 처음 프로젝트를 넘겨받는 분도 단계별로 따라 하며 바로 개발과 유지보수를 이어갈 수 있도록 구성했습니다.
+이 문서는 **프로그래밍이 익숙하지 않은 분(비전공자)**도 이 프로젝트를 처음 넘겨받았을 때 **"아, 이게 무슨 프로그램이고 어디를 어떻게 만지면 되는구나!"** 하고 바로 이해할 수 있도록 쉽게 풀어 쓴 인수인계서입니다.
 
 ---
 
-## 1. 프로젝트 개요 및 팀 정보
+## 1. 처음 보시는 분을 위한 3분 요약 & 쉬운 용어 사전
 
-### 1.1 서비스 소개
-- **서비스명:** P.O.P.C.O.R.N (팝콘)  
-  *Preference + Opinion + Prediction + Cinema + Observation + Rating + Navigation*
-- **핵심 목적:** 사용자의 취향과 영화 데이터를 분석하여 한국 및 해외 영화 중 적합한 작품을 추천하고, 영화/인물 탐색·커뮤니티·마이페이지·고객센터·관리자 기능을 제공하는 종합 영화 웹 서비스
+### 1.1 이 프로젝트는 무엇인가요?
+- **서비스 이름:** **P.O.P.C.O.R.N (팝콘)**  
+  (*Preference + Opinion + Prediction + Cinema + Observation + Rating + Navigation*)
+- **한 줄 소개:** 사용자의 취향과 영화 데이터를 바탕으로 한국·해외 영화를 추천해 주고, 영화 검색·인물 정보·자유게시판·마이페이지·고객센터·관리자 기능까지 제공하는 **영화 종합 웹사이트**입니다.
 - **팀 슬로건:** *"영화를 몰라도 팝콘은 준비됐다!"*
+- **만든 팀원:** 팀장 **김상우** / 팀원 **최영욱, 황재성** *(조규혁은 조기취업으로 제외)*
 
-### 1.2 팀 구성
-| 구분 | 이름 | 비고 |
-| :--- | :--- | :--- |
-| 팀장 | 김상우 | - |
-| 팀원 | 최영욱, 황재성 | 조규혁(조기취업으로 제외) |
+### 1.2 "나는 지금 무엇을 하고 싶나요?" 상황별 바로가기
+| 지금 하고 싶은 일 | 먼저 읽을 곳 |
+| :--- | :--- |
+| 컴퓨터에 설치하고 **내 PC에서 웹사이트 켜보기** | 👉 [3장. 설치 및 서버 실행](#3-처음부터-따라-하는-설치-및-서버-실행) |
+| **화면 글자, 버튼, 디자인**을 고치고 싶어요 | 👉 [2장. 파일 지도](#2-프로젝트-폴더파일-지도-어디를-열어야-하나요) & [7장. 화면과 동작 수정](#7-화면html과-동작js-수정할-때-꼭-알아둘-것) |
+| 로그인, 게시판, AI 추천 등 **실제 기능(서버)**을 확인하고 싶어요 | 👉 [5장. 백엔드 기능 전체 목록](#5-백엔드-기능api-전체-목록-9개-파일--51개-기능) |
+| **오류가 나거나 화면이 안 나와서** 막혔어요 | 👉 [9장. 자주 막히는 상황 해결집(Q&A)](#9-자주-막히는-상황-해결집-qa) |
 
-### 1.3 핵심 기술 스택
-| 영역 | 사용 기술 | 버전/비고 |
+### 1.3 개발 용어가 낯설다면? (식당 비유로 1분 이해)
+| 용어 | 식당 비유 | 이 프로젝트에서 뜻하는 것 |
 | :--- | :--- | :--- |
-| **백엔드 프레임워크** | Python + FastAPI + Uvicorn | `fastapi>=0.115,<1`, `uvicorn>=0.30,<1` |
-| **템플릿 엔진** | Jinja2 | `Jinja2>=3.1,<4` (`autoescape` 활성화) |
-| **프론트엔드** | HTML5, CSS3, Vanilla JavaScript | ES Module 미사용(전역 스크립트 순서 로드 방식) |
-| **데이터베이스** | MariaDB / MySQL (`PyMySQL>=1.1,<2`) 및 SQLite3 | `.env`의 `DB_TYPE` 설정으로 전환 가능 |
-| **환경 설정** | `python-dotenv>=1.0,<2` | 루트 `.env` 파일 자동 로드 |
-| **외부 연동 API** | OMDb, TMDB, YouTube Data API | 영화 정보, 포스터/프로필 이미지, 예고편 조회 |
+| **프론트엔드** (`templates/`, `static/`) | 손님이 앉아 보는 **홀·메뉴판·인테리어** | 브라우저 화면에 보이는 글자, 그림, 버튼, 색상 |
+| **백엔드** (`backend/`, `main.py`) | 주문을 받아 요리하는 **주방** | 로그인 확인, 영화 검색, 글 저장 등 눈에 안 보이는 실제 처리 |
+| **API** | 홀과 주방을 연결하는 **주문서** | 화면에서 "로그인해 줘", "영화 목록 줘" 하고 서버에 보내는 요청 |
+| **라우터** (`backend/routers/`) | 한식·양식·디저트 **분야별 담당 셰프** | 회원 담당(`auth.py`), 영화 담당(`catalog.py`)처럼 기능별로 나눈 파일 |
+| **데이터베이스(DB)** (`database/`) | 식재료를 보관하는 **냉장고·창고** | 회원 정보, 영화, 게시글, 별점 등이 영구적으로 저장되는 곳 |
+| **`.env` 파일** | 가게 비밀번호와 열쇠를 넣어둔 **금고** | DB 비밀번호, 외부 API 키 등 남에게 보여주면 안 되는 비밀 설정 |
+| **Jinja2 템플릿** | 빈 칸만 바꿔 찍어내는 **틀(인쇄판)** | 모든 페이지에 공통으로 들어가는 상단 메뉴·하단 안내를 한 번에 관리 |
+| **가상환경 (`.venv`)** | 이 가게 요리만을 위한 **전용 도구함** | 내 PC의 다른 프로그램과 섞이지 않도록 필요한 도구만 따로 담아둔 폴더 |
 
 ---
 
-## 2. 프로젝트 폴더·파일 구조 및 담당 파일 안내
+## 2. 프로젝트 폴더·파일 지도 ("어디를 열어야 하나요?")
 
-### 2.1 전체 디렉터리 구조
+### 2.1 폴더 구조 한눈에 보기
 ```text
 f:\Popcorn\
-├── main.py                      # FastAPI 앱 진입점 (API 라우터, HTML 페이지, 정적 파일 교통정리)
-├── render_pages.py              # Jinja2 공통 렌더러 (pages.json, common_scripts.json 로드)
-├── build_preview.py             # DB·백엔드 없이 Live Server용 정적 미리보기(preview/) 생성 스크립트
-├── pages.json                   # 전체 53개 HTML 페이지의 템플릿 경로·screen_id·제목 매핑
-├── common_scripts.json          # 공통 JS 파일 로드 순서 정의
-├── requirements.txt             # Python 필수 패키지 목록
-├── .env                         # DB 접속 정보, 외부 API 키, 서버 설정 (Git 커밋 금지)
-├── README.md                    # 팀 및 프로젝트 기본 소개
-├── BACKEND_START_GUIDE_KR.md    # VS Code 전용 비전공자용 백엔드 시작 가이드
-├── HANDOVER.md                  # 현재 인수인계 문서
+├── main.py                      # ⭐ 프로그램 시작 스위치 (전체 요청 교통정리)
+├── render_pages.py              # 공통 틀(base.html)과 화면 내용을 합쳐주는 도구
+├── build_preview.py             # 서버를 켜지 않고도 화면을 미리 볼 수 있게 파일을 만들어주는 도구
+├── pages.json                   # 전체 53개 화면의 이름·제목·파일 위치 목록표
+├── common_scripts.json          # 모든 화면에서 공통으로 불러오는 자바스크립트 순서표
+├── requirements.txt             # 이 프로젝트 실행에 필요한 파이썬 도구 목록
+├── .env                         # 🔒 DB 비밀번호·API 키 보관 금고 (외부 유출·Git 업로드 금지)
+├── README.md                    # 프로젝트 기본 소개서
+├── BACKEND_START_GUIDE_KR.md    # VS Code 클릭만으로 실행하는 비전공자용 시작 안내서
+├── HANDOVER.md                  # 지금 보고 계신 인수인계서
 │
-├── backend/                     # 백엔드 핵심 패키지
-│   ├── config.py                # .env 로드 및 서버·DB·API 키 설정값 관리
-│   ├── db.py                    # MariaDB/SQLite 연결 및 query_all / query_one / execute_write 도우미
-│   └── routers/                 # 도메인별 API 라우터 9개 + 공통 응답 도우미
-│       ├── health.py            # 서버·DB·외부 API 연결 진단 (/api/health, /api/providers/check)
-│       ├── auth.py              # 로그인, 회원가입, 세션 쿠키, 아이디/비밀번호 찾기, 탈퇴
-│       ├── catalog.py           # 홈 목록, 검색/장르 필터, 영화 상세, 인물 필모, 포스터, 예고편
-│       ├── board.py             # 자유게시판 CRUD
-│       ├── mypage.py            # 프로필, 찜(favorites), 볼 영화(watchlist), 관심 인물, 별점
-│       ├── support.py           # 공지사항, FAQ, 1:1 문의
-│       ├── admin.py             # 관리자 대시보드, 회원/문의/공지/영화 DB 관리
-│       ├── ai.py                # AI 영화 추천 요청 및 추천·채팅 이력 조회
-│       ├── images.py            # 외부 이미지 중계(/proxy) 및 이미지 첨부 업로드(/upload)
-│       └── common.py            # 공통 응답 유틸리티(not_ready 등)
+├── backend/                     # [주방] 실제 서버 기능 코드 모음
+│   ├── config.py                # 금고(.env)에서 설정값을 꺼내오는 파일
+│   ├── db.py                    # 창고(DB: MariaDB 또는 SQLite)에 연결해 주는 도우미
+│   └── routers/                 # 분야별 담당 기능 파일 9개
+│       ├── health.py            # 서버·DB·외부 API가 살아있는지 확인
+│       ├── auth.py              # 로그인, 회원가입, 아이디/비밀번호 찾기, 회원 탈퇴
+│       ├── catalog.py           # 메인 화면 영화, 검색, 영화 상세, 인물 정보, 포스터, 예고편
+│       ├── board.py             # 자유게시판 (목록, 상세, 글쓰기, 수정, 삭제)
+│       ├── mypage.py            # 마이페이지 (내 정보, 찜한 영화, 볼 영화, 관심 인물, 별점)
+│       ├── support.py           # 고객센터 (공지사항, FAQ, 1:1 문의)
+│       ├── admin.py             # 관리자 (대시보드, 회원/문의/공지/영화 DB 관리)
+│       ├── ai.py                # AI 영화 추천 및 대화 내역 저장/조회
+│       ├── images.py            # 외부 포스터 이미지 가져오기 & 사진 첨부 업로드
+│       └── common.py            # 공통 안내 메시지 도우미
 │
 ├── database/
-│   ├── popcorn.db               # 로컬 SQLite 데이터베이스 파일
-│   └── schema_example.sql       # 참고용 테이블 설계 초안 (자동 실행되지 않음)
+│   ├── popcorn.db               # 내 PC 연습용 SQLite 데이터베이스 파일
+│   └── schema_example.sql       # 참고용 테이블 설계도 초안 (자동 실행 안 됨)
 │
-├── templates/                   # Jinja2 원본 HTML 템플릿 (화면 수정 시 여기를 수정)
-│   ├── base.html                # 공통 레이아웃 틀
-│   ├── components/              # head, header-normal, header-admin, footer, scripts
-│   ├── pages/                   # 9개 도메인(home, auth, movies, people, board, mypage, support, ai, admin)
-│   └── tools/                   # 검토/테스트 도구 페이지 (page-list.html, test.html)
+├── templates/                   # [홀 디자인 원본] 화면을 고칠 때는 반드시 여기를 수정!
+│   ├── base.html                # 모든 화면의 뼈대 (머리말+본문+꼬리말 구조)
+│   ├── components/              # 공통 조각 (상단 메뉴, 관리자 메뉴, 하단 정보 등)
+│   ├── pages/                   # 53개 실제 화면 HTML (기능별 폴더 9개)
+│   └── tools/                   # 화면 검토용 도구 페이지 (page-list.html, test.html)
 │
-├── static/                      # 정적 리소스 (/assets 경로로 서빙됨)
-│   ├── style.css                # 전체 스타일시트
-│   ├── genres/                  # 장르 이미지 리소스 (webp)
-│   ├── uploads/                 # 게시판·포스터 업로드 이미지 저장 위치
-│   └── js/                      # 공통 스크립트(01~09) + 도메인별 UI 스크립트(*-ui.js)
+├── static/                      # [꾸미기·동작 파일]
+│   ├── style.css                # 색상, 글꼴, 여백 등 디자인 스타일
+│   ├── genres/                  # 장르 대표 이미지들
+│   ├── uploads/                 # 사용자가 게시판·관리자에서 올린 이미지 저장소
+│   └── js/                      # 화면 버튼 클릭·API 호출을 담당하는 자바스크립트
 │
-├── preview/                     # build_preview.py로 생성된 정적 미리보기 HTML (직접 수정 금지)
-├── preview_support/             # 정적 미리보기용 더미 데이터 (preview-data.js)
-├── docs/                        # 기존 개발·연동 가이드 및 API 명세 문서
-└── tests/                       # 프로젝트 무결성 검증 스크립트 (verify_project.py 등)
+├── preview/                     # ⚠️ 자동 생성된 미리보기 폴더 (여기를 직접 고치면 안 됨!)
+├── preview_support/             # 미리보기용 임시 가짜 데이터
+├── docs/                        # 기존 개발 가이드 및 API 문서 모음
+└── tests/                       # 프로젝트가 깨진 곳은 없는지 검사하는 도구 (verify_project.py)
 ```
 
-### 2.2 기능별 수정 파일 빠른 안내표
-| 수정하려는 기능 | 백엔드 파일 | 프론트엔드 템플릿 / JS |
+### 2.2 "이걸 고치고 싶어요!" 빠른 파일 안내표
+| 하고 싶은 작업 | 열어야 할 백엔드(서버) 파일 | 열어야 할 프론트엔드(화면) 폴더 |
 | :--- | :--- | :--- |
-| 서버 포트, DB 종류, 관리자 개발 모드 설정 | `backend/config.py`, `.env` | - |
-| DB 연결 및 공통 쿼리 함수 | `backend/db.py` | - |
-| 로그인, 회원가입, 아이디/비번 찾기, 탈퇴 | `backend/routers/auth.py` | `templates/pages/auth/`, `static/js/auth-ui.js` |
-| 메인 홈, 검색, 영화 상세, 인물 필모, 예고편 | `backend/routers/catalog.py` | `templates/pages/home/`, `movies/`, `people/`, `static/js/04-movie-person.js` |
-| 자유게시판 (목록, 상세, 작성, 수정, 삭제) | `backend/routers/board.py` | `templates/pages/board/`, `static/js/board-ui.js` |
-| 마이페이지 (프로필, 찜, 볼 영화, 관심 인물, 별점) | `backend/routers/mypage.py` | `templates/pages/mypage/`, `static/js/mypage-ui.js` |
+| 서버 포트, DB 연결, 관리자 임시 열기 설정 | `backend/config.py` 또는 `.env` | - |
+| 로그인, 회원가입, 아이디/비밀번호 찾기, 탈퇴 | `backend/routers/auth.py` | `templates/pages/auth/`, `static/js/auth-ui.js` |
+| 메인 홈, 영화 검색, 상세 정보, 인물, 예고편 | `backend/routers/catalog.py` | `templates/pages/home/`, `movies/`, `people/` |
+| 자유게시판 글쓰기/수정/삭제/조회 | `backend/routers/board.py` | `templates/pages/board/`, `static/js/board-ui.js` |
+| 마이페이지 (내 정보, 찜, 볼 영화, 관심 인물, 별점) | `backend/routers/mypage.py` | `templates/pages/mypage/`, `static/js/mypage-ui.js` |
 | 고객센터 (공지사항, FAQ, 1:1 문의) | `backend/routers/support.py` | `templates/pages/support/`, `static/js/support-ui.js` |
-| 관리자 (대시보드, 회원, 문의, 공지, 영화 DB) | `backend/routers/admin.py` | `templates/pages/admin/`, `static/js/admin-ui.js` |
-| AI 영화 추천 및 채팅 이력 | `backend/routers/ai.py` | `templates/pages/ai/`, `static/js/ai-ui.js` |
-| 외부 포스터 중계 및 이미지 업로드 | `backend/routers/images.py` | `static/js/01-data-api.js`, `static/js/board-ui.js`, `static/js/admin-ui.js` |
-| 서버/외부 API 연결 진단 | `backend/routers/health.py` | - |
+| 관리자 페이지 (회원, 문의 답변, 공지, 영화 DB 관리) | `backend/routers/admin.py` | `templates/pages/admin/`, `static/js/admin-ui.js` |
+| AI 영화 추천 및 채팅 기록 | `backend/routers/ai.py` | `templates/pages/ai/`, `static/js/ai-ui.js` |
+| 포스터·프로필 이미지 중계 및 사진 업로드 | `backend/routers/images.py` | `static/js/01-data-api.js`, `board-ui.js`, `admin-ui.js` |
 
 ---
 
-## 3. 개발 환경 세팅 및 서버 실행 가이드
+## 3. 처음부터 따라 하는 설치 및 서버 실행
 
-### 3.1 사전 준비
-1. **Python 3.x** 설치 (Windows 환경 기준)
-2. **VS Code** 권장 확장 설치:
-   - `Python` (실행 및 디버깅용)
-   - `Live Server` (`preview/` 정적 미리보기 확인용)
+> 💡 **팁:** VS Code를 쓰신다면 [BACKEND_START_GUIDE_KR.md](file:///f:/Popcorn/BACKEND_START_GUIDE_KR.md)에 나와 있는 것처럼 `Ctrl + Shift + P` → `Tasks: Run Task` 메뉴로 클릭만 해서도 실행할 수 있어요!
 
-### 3.2 최초 설치 (Windows PowerShell 기준)
-프로젝트 루트(`f:\Popcorn`)에서 아래 순서대로 실행합니다. (이미 `.venv` 또는 `venv` 가상환경이 구성되어 있다면 활성화 후 패키지 설치만 확인하세요.)
+### 3.1 준비물
+1. **Python 3** 설치 (Windows 환경 기준)
+2. **VS Code** 설치 후 권장 확장 2개 설치:
+   - `Python` (파이썬 실행·디버깅용)
+   - `Live Server` (정적 미리보기 화면 확인용)
+
+### 3.2 처음 딱 한 번만 하는 설치 (PowerShell 복사·붙여넣기)
+VS Code 상단 메뉴 **`터미널` → `새 터미널`**을 열고 아래 3줄을 순서대로 실행합니다. (이미 `.venv` 폴더가 있다면 3번째 줄만 확인하시면 됩니다.)
 
 ```powershell
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
@@ -121,261 +126,267 @@ python -m venv .venv
 .\.venv\Scripts\python.exe -m pip install -r requirements.txt
 ```
 
-### 3.3 `.env` 환경 변수 설정 안내
-`backend/config.py`가 프로젝트 루트의 `.env` 파일을 자동으로 불러옵니다. 실제 비밀번호와 API 키는 절대 코드나 문서에 직접 적지 말고 `.env`에만 보관해야 합니다.
+### 3.3 `.env` 금고 파일 설정 항목 안내
+프로젝트 최상단에 있는 `.env` 파일에는 비밀번호와 외부 서비스 열쇠(API 키)가 들어 있습니다. **실제 값은 절대 문서나 채팅, GitHub에 올리지 마세요!** 각 항목의 뜻만 아래 표에서 확인하세요.
 
-| 분류 | 환경 변수명 | 설명 | 기본값 / 참고 |
-| :--- | :--- | :--- | :--- |
-| **외부 API** | `OMDB_API_KEY` | OMDb 영화 데이터 API 키 | 미입력 시 OMDb 연동 비활성 |
-| **외부 API** | `TMDB_API_KEY` | TMDB 영화·인물·이미지 API 키 | 포스터/인물/예고편 매칭에 사용 |
-| **외부 API** | `TMDB_READ_ACCESS_TOKEN` | TMDB 읽기 액세스 토큰 | `.env` 내 보관 |
-| **외부 API** | `YOUTUBE_API_KEY` | YouTube 예고편 검색 API 키 | 예고편 후보 조회에 사용 |
-| **서버 설정** | `SERVER_HOST` | 바인딩 호스트 주소 | `127.0.0.1` |
-| **서버 설정** | `SERVER_PORT` | 서버 실행 포트 | `8000` |
-| **서버 설정** | `ALLOW_ADMIN_DEV` | 로컬 개발 시 관리자 페이지 임시 접근 허용 | 기본 `false` (**실서비스 반드시 `false`**) |
-| **서버 설정** | `BACKEND_CONNECTED` | `/api/health` 응답에 표시되는 연결 완료 플래그 | `false` / `true` |
-| **보안** | `SECRET_KEY` | 세션 쿠키(`popcorn_session`) HMAC 서명 키 | 실서비스 배포 시 반드시 강력한 랜덤 문자열로 변경 |
-| **DB 설정** | `DB_TYPE` | 사용할 DB 종류 (`sqlite` 또는 `mariadb` / `mysql`) | `sqlite` |
-| **DB 설정** | `SQLITE_DB_PATH` | SQLite 사용 시 DB 파일 경로 | `database/popcorn.db` |
-| **DB 설정** | `DB_HOST` | MariaDB/MySQL 서버 호스트 | `127.0.0.1` |
-| **DB 설정** | `DB_PORT` | MariaDB/MySQL 포트 | `3306` |
-| **DB 설정** | `DB_USER` | MariaDB/MySQL 사용자 계정 | - |
-| **DB 설정** | `DB_PASSWORD` | MariaDB/MySQL 비밀번호 | - |
-| **DB 설정** | `DB_NAME` | MariaDB/MySQL 데이터베이스명 | `popcorn` |
+| 구분 | 항목 이름 | 무슨 역할인가요? |
+| :--- | :--- | :--- |
+| **외부 영화 정보** | `OMDB_API_KEY` | OMDb 사이트에서 영화 정보를 가져올 때 쓰는 열쇠 |
+| **외부 영화 정보** | `TMDB_API_KEY` | TMDB에서 영화 포스터·줄거리·배우 사진을 가져오는 열쇠 |
+| **외부 영화 정보** | `TMDB_READ_ACCESS_TOKEN` | TMDB 읽기 전용 인증 토큰 |
+| **외부 영상** | `YOUTUBE_API_KEY` | YouTube에서 영화 예고편 영상을 검색하는 열쇠 |
+| **서버 실행** | `SERVER_HOST` | 서버 주소 (보통 내 PC 전용인 `127.0.0.1`) |
+| **서버 실행** | `SERVER_PORT` | 서버 문 번호 (기본 `8000`) |
+| **관리자 테스트** | `ALLOW_ADMIN_DEV` | `true`면 로그인 없이도 관리자 화면 확인 가능 (**실제 운영 시 반드시 `false`**) |
+| **상태 표시** | `BACKEND_CONNECTED` | `/api/health` 점검 화면에 연결 완료 여부를 표시 (`true` / `false`) |
+| **보안 열쇠** | `SECRET_KEY` | 로그인 출입증(쿠키)을 위조하지 못하게 잠그는 비밀 키 |
+| **데이터베이스** | `DB_TYPE` | `sqlite`(내 PC 파일) 또는 `mariadb` / `mysql`(공용 DB 서버) 선택 |
+| **데이터베이스** | `SQLITE_DB_PATH` | SQLite 선택 시 파일 위치 (기본 `database/popcorn.db`) |
+| **데이터베이스** | `DB_HOST` | MariaDB/MySQL 서버 주소 |
+| **데이터베이스** | `DB_PORT` | MariaDB/MySQL 포트 번호 (기본 `3306`) |
+| **데이터베이스** | `DB_USER` | DB 접속 아이디 |
+| **데이터베이스** | `DB_PASSWORD` | DB 접속 비밀번호 |
+| **데이터베이스** | `DB_NAME` | 사용할 데이터베이스 이름 (기본 `popcorn`) |
 
-### 3.4 서버 실행 및 확인
-```powershell
-.\.venv\Scripts\python.exe main.py
-```
-또는 VS Code에서 `Ctrl + Shift + B`(작업 실행) / `F5`(디버깅 실행)로 시작할 수 있습니다. `reload=True`가 켜져 있어 Python 파일을 수정하고 저장하면 서버가 자동으로 재시작됩니다.
-
-- **메인 웹사이트:** `http://127.0.0.1:8000/` (자동으로 `/assets/index.html`로 이동)
-- **Swagger API 문서·테스트창:** `http://127.0.0.1:8000/docs`
-- **UI 검토 도구:** `http://127.0.0.1:8000/test`
+### 3.4 서버 켜고 확인하기
+1. 터미널에 아래 명령어를 입력하거나, VS Code에서 **`Ctrl + Shift + B`** 또는 **`F5`**를 누릅니다.
+   ```powershell
+   .\.venv\Scripts\python.exe main.py
+   ```
+2. 서버가 켜지면 인터넷 브라우저(크롬, 엣지 등)를 열고 아래 주소를 입력해 보세요.
+   - **실제 웹사이트 화면:** `http://127.0.0.1:8000/`
+   - **API 기능 테스트창(Swagger):** `http://127.0.0.1:8000/docs`  
+     *(코드를 몰라도 버튼 클릭만으로 각 기능이 잘 작동하는지 시험해 볼 수 있습니다!)*
+   - **UI 검토 도구:** `http://127.0.0.1:8000/test`
+3. 서버를 끌 때는 터미널 창을 한 번 클릭한 뒤 **`Ctrl + C`**를 누르세요.
 
 ---
 
-## 4. 시스템 아키텍처 및 동작 흐름
+## 4. 이 웹사이트가 움직이는 원리 (쉽게 이해하는 구조)
 
-### 4.1 `main.py` 라우팅 우선순위
-`main.py`는 아래 순서대로 요청을 처리하므로, **새로운 라우터를 추가할 때도 순서를 지켜야 합니다.**
-1. **백엔드 API 라우터 등록 (9개):** `/api/health`, `/api/auth`, `/api/catalog`, `/api/board`, `/api/mypage`, `/api/support`, `/api/admin`, `/api/ai`, `/api/images`
-2. **HTML 페이지 라우터:**
-   - `/` → `/assets/index.html` 리다이렉트
-   - `/test` → `/assets/test.html` 리다이렉트
-   - `/assets/{name}.html` → `pages.json`에 등록된 페이지인지 확인 후 `render_page(filename)`으로 렌더링
-   - **관리자 접근 제어:** `screen_id`가 `admin`으로 시작하는 페이지에 접근할 때 `ALLOW_ADMIN_DEV`가 `False`이면 `auth.get_current_user(request)`를 확인하고, `role`이 `"admin"`이 아니거나 비로그인 상태면 `/assets/forbidden.html`로 리다이렉트합니다.
-3. **미등록 API Fallback:** `/api/{path:path}` 요청 중 위 9개 라우터에 해당하지 않으면 `503` JSON(`아직 등록되지 않은 백엔드 API입니다`)을 반환합니다.
-4. **정적 파일 마운트:** `/assets` 경로에 `static/` 폴더를 연결합니다. (HTML 라우터 뒤에 위치해야 `.html` 요청이 먼저 처리됩니다.)
+### 4.1 브라우저에 주소를 입력하면 서버(`main.py`)가 하는 일
+손님이 주소를 입력하고 들어오면 `main.py`는 아래 순서대로 길을 안내합니다.
+1. **`/api/...`로 시작하는 기능 요청인가요?** → 9개의 담당 파일(`auth.py`, `catalog.py` 등)로 연결합니다.
+2. **`/`나 `/assets/무엇.html` 같은 화면 요청인가요?** → `pages.json`에서 해당 화면을 찾아 조립해서 보여줍니다.
+   - **관리자 출입 검사:** `admin`으로 시작하는 관리자 화면에 들어가려고 할 때, `ALLOW_ADMIN_DEV`가 `false`(기본 보안 상태)라면 **관리자(`role == "admin"`)로 로그인했는지 먼저 검사**합니다. 관리자가 아니면 접근 오류 화면(`/assets/forbidden.html`)으로 보냅니다.
+3. **아직 만들지 않은 `/api/...` 주소인가요?** → `"아직 등록되지 않은 백엔드 API입니다"`라는 안내(503)를 돌려줍니다.
+4. **CSS, 자바스크립트, 이미지 파일 요청인가요?** → `static/` 폴더에서 해당 파일을 꺼내 줍니다.
 
-### 4.2 화면 렌더링 및 정적 미리보기
-- **동적 서버 렌더링 (`render_pages.py`):** `pages.json`에서 템플릿과 제목을 찾고, `common_scripts.json`의 JS 목록을 주입해 Jinja2로 렌더링합니다. `autoescape`가 기본 활성화되어 있으므로 사용자 입력 데이터에 `|safe`를 함부로 붙이지 마세요.
-- **정적 미리보기 생성 (`build_preview.py`):** `templates/` 또는 `static/`을 수정한 뒤 아래 명령을 실행하면 `preview/` 폴더에 백엔드 없이 열 수 있는 정적 HTML 53개와 리소스가 재생성됩니다.
-  ```powershell
-  .\.venv\Scripts\python.exe build_preview.py
-  ```
+### 4.2 로그인 출입증 원리 (`backend/routers/auth.py`)
+- 사용자가 로그인에 성공하면 서버는 브라우저에 **`popcorn_session`이라는 출입증(쿠키)**을 발급합니다.
+- 이 출입증은 **7일 동안 유지**되며, 누가 몇 번 회원인지, 일반 회원인지 관리자인지 정보가 들어 있고, 서버의 비밀 키(`SECRET_KEY`)로 도장을 찍어두어(HMAC-SHA256 서명) 남이 임의로 관리자라고 고쳐 쓸 수 없습니다.
 
-### 4.3 인증 및 세션 구조 (`backend/routers/auth.py`)
-- 로그인 성공 시 `popcorn_session` 쿠키가 발급됩니다. (만료 기간: 7일 = `60 * 60 * 24 * 7`초)
-- 토큰은 `uid`, `role`, `nickname`, `exp`를 JSON 직렬화 후 Base64URL 인코딩하고, `SECRET_KEY` 기반 **HMAC-SHA256** 서명을 붙여 변조를 방지합니다.
+### 4.3 화면을 보는 두 가지 방법
+1. **백엔드 서버로 보기 (`main.py` 실행):** 로그인, 게시판 글쓰기, AI 추천 등 **모든 실제 기능이 동작**합니다.
+2. **백엔드 없이 디자인만 빠르게 미리보기 (`build_preview.py` 실행):**
+   - `templates/`나 `static/`을 고친 뒤 아래 명령을 실행하면 `preview/` 폴더에 정적 HTML 53개가 새로 만들어집니다.
+   - VS Code의 `Live Server`로 `preview/index.html`을 열면 서버를 켜지 않고도 화면 모양을 확인할 수 있습니다.
+   ```powershell
+   .\.venv\Scripts\python.exe build_preview.py
+   ```
 
 ---
 
-## 5. 백엔드 API 전체 명세 (9개 라우터 · 51개 엔드포인트)
+## 5. 백엔드 기능(API) 전체 목록 (9개 파일 · 51개 기능)
 
-모든 API는 Swagger UI(`http://127.0.0.1:8000/docs`)에서 요청/응답 스키마를 직접 확인하고 테스트할 수 있습니다.
+> 💡 **테스트 꿀팁:** 서버를 켠 뒤 `http://127.0.0.1:8000/docs`에 들어가면 아래 51개 기능이 모두 버튼으로 정리되어 있습니다. 원하는 기능을 펼치고 **`Try it out` → `Execute`**를 누르면 바로 결과를 볼 수 있어요!
 
-### 5.1 서버 상태 진단 (`backend/routers/health.py`, prefix: `/api`)
-| 메서드 | 경로 | 기능 요약 |
+### 5.1 서버·외부 연결 상태 확인 (`backend/routers/health.py`)
+| 방식 | 주소 | 사용자가 보거나 확인하는 내용 |
 | :--- | :--- | :--- |
-| `GET` | `/api/health` | 서버 상태, API 키 설정 여부, 실제 DB 연결 상태(`check_db_connection`) 확인 |
-| `GET` | `/api/providers/check` | 외부 영화·영상 API(OMDb, TMDB, YouTube) 실제 연결 진단 |
+| `GET` | `/api/health` | 서버가 켜져 있는지, API 키가 들어있는지, DB 연결이 정상인지 확인 |
+| `GET` | `/api/providers/check` | OMDb·TMDB·YouTube 같은 외부 영화 API가 실제로 잘 응답하는지 진단 |
 
-### 5.2 회원 인증 (`backend/routers/auth.py`, prefix: `/api/auth`)
-| 메서드 | 경로 | 기능 요약 |
+### 5.2 회원가입·로그인 (`backend/routers/auth.py`)
+| 방식 | 주소 | 사용자가 어떤 버튼을 눌렀을 때 동작하나요? |
 | :--- | :--- | :--- |
-| `POST` | `/api/auth/check-id` | 아이디 중복 확인 |
-| `POST` | `/api/auth/login` | 로그인 및 `popcorn_session` 세션 쿠키 발급 |
-| `POST` | `/api/auth/signup` | 회원가입 (비밀번호 해시 저장) |
-| `POST` | `/api/auth/logout` | 로그아웃 (세션 쿠키 삭제) |
-| `POST` | `/api/auth/withdraw` | 회원 탈퇴 |
-| `GET` | `/api/auth/session` | 현재 로그인 세션 상태 확인 |
-| `POST` | `/api/auth/find-id` | 아이디 찾기 |
-| `POST` | `/api/auth/find-password` | 비밀번호 찾기 본인 확인 |
-| `POST` | `/api/auth/reset-password` | 비밀번호 재설정 |
+| `POST` | `/api/auth/check-id` | 회원가입 시 **"아이디 중복 확인"** 버튼 클릭 |
+| `POST` | `/api/auth/login` | 아이디/비밀번호 입력 후 **"로그인"** 버튼 클릭 (출입증 발급) |
+| `POST` | `/api/auth/signup` | 정보 입력 후 **"회원가입"** 완료 버튼 클릭 |
+| `POST` | `/api/auth/logout` | **"로그아웃"** 버튼 클릭 (출입증 회수) |
+| `POST` | `/api/auth/withdraw` | **"회원 탈퇴"** 진행 시 계정 처리 |
+| `GET` | `/api/auth/session` | 페이지가 열릴 때 "지금 로그인된 상태인지" 확인 |
+| `POST` | `/api/auth/find-id` | **"아이디 찾기"** 버튼 클릭 |
+| `POST` | `/api/auth/find-password` | **"비밀번호 찾기"** 본인 확인 버튼 클릭 |
+| `POST` | `/api/auth/reset-password` | 본인 확인 후 **"새 비밀번호로 변경"** 버튼 클릭 |
 
-### 5.3 영화·인물 카탈로그 (`backend/routers/catalog.py`, prefix: `/api/catalog`)
-| 메서드 | 경로 | 기능 요약 |
+### 5.3 영화·배우 검색 및 상세 정보 (`backend/routers/catalog.py`)
+| 방식 | 주소 | 사용자가 어떤 화면을 볼 때 동작하나요? |
 | :--- | :--- | :--- |
-| `GET` | `/api/catalog/home` | 메인 홈 영화 목록 조회 |
-| `GET` | `/api/catalog/search` | 영화·인물 검색 및 장르 필터 |
-| `GET` | `/api/catalog/movie` | 영화 상세 정보 (출연진, 장르, 평점, 상영일/등급 등) |
-| `GET` | `/api/catalog/artwork` | 영화 포스터/배경 이미지 조회 |
-| `GET` | `/api/catalog/person-movies` | 인물 상세 및 참여작 목록 |
-| `GET` | `/api/catalog/person-profile` | 인물 프로필 사진 조회 |
-| `GET` | `/api/catalog/person-roles` | 인물 역할 추가 불러오기 |
-| `GET` | `/api/catalog/trailers` | 예고편 후보 조회 (YouTube/TMDB 매칭) |
+| `GET` | `/api/catalog/home` | 메인 화면(`index.html`)에 영화 목록 띄우기 |
+| `GET` | `/api/catalog/search` | 검색창에 영화/배우 이름을 입력하거나 장르를 클릭했을 때 |
+| `GET` | `/api/catalog/movie` | 영화 한 편을 클릭해 줄거리·출연진·개봉일·상영등급 등 상세 보기 |
+| `GET` | `/api/catalog/artwork` | 영화 포스터·배경 사진 불러오기 |
+| `GET` | `/api/catalog/person-movies` | 배우/감독 이름을 클릭해 참여 작품 목록 보기 |
+| `GET` | `/api/catalog/person-profile` | 배우/감독 프로필 사진 불러오기 |
+| `GET` | `/api/catalog/person-roles` | 인물의 추가 역할 목록 더 불러오기 |
+| `GET` | `/api/catalog/trailers` | 영화 상세 화면에서 예고편 영상 후보 불러오기 |
 
-### 5.4 자유게시판 (`backend/routers/board.py`, prefix: `/api/board`)
-| 메서드 | 경로 | 기능 요약 |
+### 5.4 자유게시판 (`backend/routers/board.py`)
+| 방식 | 주소 | 사용자가 어떤 버튼을 눌렀을 때 동작하나요? |
 | :--- | :--- | :--- |
-| `GET` | `/api/board/posts` | 게시글 목록 조회 |
-| `GET` | `/api/board/posts/{post_id}` | 게시글 상세 조회 (조회수 증가 포함) |
-| `POST` | `/api/board/posts` | 게시글 작성 |
-| `PUT` | `/api/board/posts/{post_id}` | 게시글 수정 (작성자 검증) |
-| `DELETE` | `/api/board/posts/{post_id}` | 게시글 삭제 (작성자/권한 검증) |
+| `GET` | `/api/board/posts` | 자유게시판 목록 화면 열기 |
+| `GET` | `/api/board/posts/{post_id}` | 게시글 제목 클릭해서 내용 보기 (조회수 +1) |
+| `POST` | `/api/board/posts` | **"글 등록"** 버튼 눌러 새 글 올리기 |
+| `PUT` | `/api/board/posts/{post_id}` | 내 글에서 **"수정 완료"** 버튼 누르기 |
+| `DELETE` | `/api/board/posts/{post_id}` | 내 글에서 **"삭제"** 버튼 누르기 |
 
-### 5.5 마이페이지 (`backend/routers/mypage.py`, prefix: `/api/mypage`)
-| 메서드 | 경로 | 기능 요약 |
+### 5.5 마이페이지 (`backend/routers/mypage.py`)
+| 방식 | 주소 | 사용자가 어떤 버튼을 눌렀을 때 동작하나요? |
 | :--- | :--- | :--- |
-| `GET` | `/api/mypage/profile` | 내 프로필 조회 |
-| `PATCH` | `/api/mypage/profile` | 내 프로필 수정 |
-| `GET` | `/api/mypage/favorites` | 찜한 영화 목록 조회 |
-| `POST` | `/api/mypage/favorites` | 찜한 영화 추가 |
-| `DELETE` | `/api/mypage/favorites/{movie_id}` | 찜한 영화 해제 |
-| `GET` | `/api/mypage/watchlist` | 볼 영화(워치리스트) 목록 조회 |
-| `POST` | `/api/mypage/watchlist` | 볼 영화(워치리스트) 추가 |
-| `DELETE` | `/api/mypage/watchlist/{movie_id}` | 볼 영화(워치리스트) 해제 |
-| `GET` | `/api/mypage/favorite-people` | 관심 인물 목록 조회 |
-| `POST` | `/api/mypage/favorite-people` | 관심 인물 추가 |
-| `DELETE` | `/api/mypage/favorite-people/{person_id}` | 관심 인물 해제 |
-| `GET` | `/api/mypage/ratings` | 내가 남긴 영화 별점 목록 조회 |
-| `POST` | `/api/mypage/ratings` | 영화 별점 등록 및 수정 |
-| `DELETE` | `/api/mypage/ratings/{movie_id}` | 영화 별점 삭제 |
+| `GET` | `/api/mypage/profile` | 마이페이지/계정 정보 화면에서 내 정보 보기 |
+| `PATCH` | `/api/mypage/profile` | 닉네임 등 내 정보 **"수정 저장"** 버튼 클릭 |
+| `GET` | `/api/mypage/favorites` | **"좋아하는 영화(찜)"** 목록 보기 |
+| `POST` | `/api/mypage/favorites` | 영화를 **찜 목록에 추가** |
+| `DELETE` | `/api/mypage/favorites/{movie_id}` | 찜한 영화를 **목록에서 빼기** |
+| `GET` | `/api/mypage/watchlist` | **"볼 영화(관심 목록)"** 보기 |
+| `POST` | `/api/mypage/watchlist` | 영화를 **볼 영화 목록에 추가** |
+| `DELETE` | `/api/mypage/watchlist/{movie_id}` | 볼 영화 목록에서 **해제** |
+| `GET` | `/api/mypage/favorite-people` | **"좋아하는 배우/인물"** 목록 보기 |
+| `POST` | `/api/mypage/favorite-people` | 배우/인물을 **관심 인물에 추가** |
+| `DELETE` | `/api/mypage/favorite-people/{person_id}` | 관심 인물에서 **해제** |
+| `GET` | `/api/mypage/ratings` | 내가 매긴 **영화 별점 목록** 보기 |
+| `POST` | `/api/mypage/ratings` | 영화 상세 화면에서 **별점 남기기/고치기** |
+| `DELETE` | `/api/mypage/ratings/{movie_id}` | 내가 남긴 **별점 삭제** |
 
-### 5.6 고객센터 (`backend/routers/support.py`, prefix: `/api/support`)
-| 메서드 | 경로 | 기능 요약 |
+### 5.6 고객센터 (`backend/routers/support.py`)
+| 방식 | 주소 | 사용자가 어떤 화면/버튼을 눌렀을 때 동작하나요? |
 | :--- | :--- | :--- |
-| `GET` | `/api/support/notices` | 공지사항 목록 조회 |
-| `GET` | `/api/support/faq` | 자주 묻는 질문(FAQ) 목록 조회 |
-| `GET` | `/api/support/inquiries` | 내 1:1 문의 내역 조회 |
-| `POST` | `/api/support/inquiries` | 1:1 문의 등록 |
+| `GET` | `/api/support/notices` | 공지사항 목록 보기 |
+| `GET` | `/api/support/faq` | 자주 묻는 질문(FAQ) 목록 보기 |
+| `GET` | `/api/support/inquiries` | 내가 보낸 1:1 문의 내역과 답변 확인하기 |
+| `POST` | `/api/support/inquiries` | **"1:1 문의 등록"** 버튼 클릭 |
 
-### 5.7 관리자 (`backend/routers/admin.py`, prefix: `/api/admin`)
-| 메서드 | 경로 | 기능 요약 |
+### 5.7 관리자 전용 (`backend/routers/admin.py`)
+| 방식 | 주소 | 관리자가 어떤 버튼을 눌렀을 때 동작하나요? |
 | :--- | :--- | :--- |
-| `GET` | `/api/admin/summary` | 관리자 대시보드 요약 통계 |
+| `GET` | `/api/admin/summary` | 관리자 대시보드 상단 요약 숫자(회원·문의·게시글 등) 보기 |
 | `GET` | `/api/admin/users` | 전체 회원 목록 조회 |
-| `POST` | `/api/admin/users/{user_id}/status` | 회원 경고·상태·권한 관리 |
-| `GET` | `/api/admin/inquiries` | 전체 고객 문의 목록 조회 |
-| `POST` | `/api/admin/inquiries/{inquiry_id}/answer` | 1:1 문의 답변 등록/수정 |
-| `POST` | `/api/admin/notices` | 공지사항 등록 |
-| `DELETE` | `/api/admin/notices/{notice_id}` | 공지사항 삭제 |
-| `GET` | `/api/admin/movies/{movie_id}` | 관리자 영화 단건 조회 |
-| `POST` | `/api/admin/movies` | 관리자 영화 DB 등록 |
-| `PUT` | `/api/admin/movies/{movie_id}` | 관리자 영화 DB 수정 |
-| `DELETE` | `/api/admin/movies/{movie_id}` | 관리자 영화 DB 삭제 |
+| `POST` | `/api/admin/users/{user_id}/status` | 회원 경고, 이용 상태 변경 또는 권한 변경 |
+| `GET` | `/api/admin/inquiries` | 회원들이 남긴 전체 1:1 문의 목록 보기 |
+| `POST` | `/api/admin/inquiries/{inquiry_id}/answer` | 1:1 문의에 **관리자 답변 등록/수정** |
+| `POST` | `/api/admin/notices` | 새 **공지사항 등록** |
+| `DELETE` | `/api/admin/notices/{notice_id}` | 기존 **공지사항 삭제** |
+| `GET` | `/api/admin/movies/{movie_id}` | 관리자 화면에서 영화 1편 정보 불러오기 |
+| `POST` | `/api/admin/movies` | 영화 DB에 **새 영화 등록** |
+| `PUT` | `/api/admin/movies/{movie_id}` | 기존 영화 DB 정보(상영일, 상영등급 등) **수정** |
+| `DELETE` | `/api/admin/movies/{movie_id}` | 기존 영화 DB 항목 **삭제** |
 
-### 5.8 AI 영화 추천 (`backend/routers/ai.py`, prefix: `/api/ai`)
-| 메서드 | 경로 | 기능 요약 |
+### 5.8 AI 영화 추천 (`backend/routers/ai.py`)
+| 방식 | 주소 | 사용자가 어떤 버튼을 눌렀을 때 동작하나요? |
 | :--- | :--- | :--- |
-| `POST` | `/api/ai/recommend` | 사용자 프롬프트에서 장르 키워드·토큰을 추출해 DB 평점 기반 추천(최대 6편). 로그인 시 추천 영화 및 채팅 내역을 DB에 저장 |
-| `GET` | `/api/ai/history` | 내 AI 추천 영화 이력 조회 |
-| `GET` | `/api/ai/chats` | 내 AI 채팅 내역 조회 |
+| `POST` | `/api/ai/recommend` | AI 채팅창에 원하는 분위기/장르를 적고 전송 시 DB 평점 기반 최대 6편 추천 (로그인 상태면 대화·추천 기록 DB 저장) |
+| `GET` | `/api/ai/history` | 내가 지금까지 추천받았던 영화 목록 다시 보기 |
+| `GET` | `/api/ai/chats` | 내 AI 채팅 대화 내역 다시 보기 |
 
-### 5.9 이미지 중계·업로드 (`backend/routers/images.py`, prefix: `/api/images`)
-| 메서드 | 경로 | 기능 요약 |
+### 5.9 이미지 중계·업로드 (`backend/routers/images.py`)
+| 방식 | 주소 | 언제 동작하나요? |
 | :--- | :--- | :--- |
-| `GET` | `/api/images/proxy` | 허용 도메인 화이트리스트(`image.tmdb.org`, `m.media-amazon.com`, `i.ytimg.com` 등)에 한해 외부 이미지를 5MB 이하로 중계(24시간 캐시) |
-| `POST` | `/api/images/upload` | Base64 이미지 데이터(jpeg/png/webp/gif)를 디코딩해 `static/uploads/` 하위에 저장 |
+| `GET` | `/api/images/proxy` | TMDB, IMDb, YouTube 등 허용된 사이트의 포스터·프로필 사진만 5MB 이하로 안전하게 대신 불러오기 (24시간 캐시) |
+| `POST` | `/api/images/upload` | 게시판 글쓰기나 관리자 영화 등록에서 사진을 첨부할 때 `static/uploads/` 폴더에 파일로 저장 |
 
 ---
 
-## 6. 데이터베이스(DB) 구조 및 연결 방식
+## 6. 데이터베이스(DB) 안내 (데이터가 저장되는 창고)
 
-### 6.1 연결 방식 (`backend/db.py`)
-- `DB_TYPE`이 `mariadb` 또는 `mysql`이면 `PyMySQL`(`utf8mb4`, `DictCursor`, `connect_timeout=5`, `autocommit=False`)으로 접속하고, 그 외(기본 `sqlite`)에는 `database/popcorn.db`에 연결합니다.
-- 제공 헬퍼 함수:
-  - `query_all(sql, params)`: 다건 조회 (`List[Dict]`)
-  - `query_one(sql, params)`: 단건 조회 (`Optional[Dict]`)
-  - `execute_write(sql, params)`: `INSERT/UPDATE/DELETE` 실행 후 자동 `commit()`, 예외 발생 시 자동 `rollback()`
+### 6.1 두 가지 DB를 자유롭게 골라 쓸 수 있어요 (`backend/db.py`)
+- `.env` 파일의 `DB_TYPE` 값에 따라 자동으로 연결 대상이 바뀝니다.
+  - `mariadb` 또는 `mysql`: 팀 공용 MariaDB/MySQL 서버에 연결 (`utf8mb4` 설정으로 한글·이모지 깨짐 방지)
+  - `sqlite` (기본값): 내 PC 안의 `database/popcorn.db` 파일에 연결
+- 백엔드 코드에서는 `query_all`(여러 줄 조회), `query_one`(한 줄 조회), `execute_write`(저장·수정·삭제, 오류 나면 자동 되돌리기) 세 가지 함수를 공통으로 사용합니다.
 
-### 6.2 백엔드 코드에서 사용하는 주요 테이블 현황
-실제 라우터 코드(`backend/routers/*.py`)에서 조회·수정하는 테이블은 다음과 같습니다.
-
-| 도메인 | 참조 테이블명 |
+### 6.2 창고 안에 들어있는 데이터(테이블) 목록
+| 분야 | 사용하는 테이블 이름 |
 | :--- | :--- |
 | **회원 및 상태** | `users`, `user_status` |
-| **영화·인물·카탈로그** | `movies`, `genres`, `movie_genres`, `movie_countries`, `people`, `castings`, `kmrd_ratings` |
-| **마이페이지 활동** | `user_movies`, `favorite_people`, `ratings` |
+| **영화·인물 정보** | `movies`, `genres`, `movie_genres`, `movie_countries`, `people`, `castings`, `kmrd_ratings` |
+| **내 활동 기록** | `user_movies`, `favorite_people`, `ratings` |
 | **게시판·고객센터** | `posts`, `notices`, `inquiries`, `inquiry_status` |
 | **AI 추천·채팅** | `ai_chat_history`, `recommended_movies` |
 
-> **참고:** `database/schema_example.sql`은 초기 설계 참고용 초안(`users`, `posts`, `inquiries`)이며 자동으로 실행되지 않습니다. 실제 운영/개발 DB(MariaDB 또는 `database/popcorn.db`)에 이미 데이터가 저장되어 있으므로 테이블 구조를 임의로 변경하거나 초기화(`DROP`, `TRUNCATE`, 무단 `DELETE`)하지 마세요.
-
-### 6.3 DB 작성 필수 보안 규칙
-- SQL 문자열에 Python 변수를 `+`나 `f-string`으로 직접 결합하지 말고, 반드시 파라미터 바인딩(`%s` 또는 SQLite `?`)을 사용하세요.
+### 6.3 DB를 다룰 때 꼭 지켜야 할 약속 3가지
+1. **기존 데이터 절대 보존:** 이미 저장된 회원, 영화, 게시글 데이터를 임의로 지우거나(`DROP`, `TRUNCATE`, 무단 `DELETE`) 초기화하지 마세요.
+2. **참고 설계도 주의:** `database/schema_example.sql`은 초기 참고용 초안이며 자동으로 실행되지 않습니다.
+3. **SQL 보안 규칙:** 검색어나 입력값을 SQL 문장에 `+`로 바로 이어 붙이지 말고, 반드시 `query_one("SELECT ... WHERE id = %s", (값,))`처럼 안전한 자리 표시자(`%s` 또는 `?`)를 사용하세요.
 
 ---
 
-## 7. 프론트엔드 화면(HTML) 및 스크립트(JS) 구성
+## 7. 화면(HTML)과 동작(JS) 수정할 때 꼭 알아둘 것
 
-### 7.1 페이지 그룹 분류 (`templates/pages/` 및 `pages.json`, 총 53개)
-| 그룹(`group`) | 페이지 수 | 주요 화면 |
+### 7.1 전체 화면은 총 53개입니다 (`templates/pages/` 및 `pages.json`)
+| 구분 | 개수 | 어떤 화면들이 있나요? |
 | :--- | :---: | :--- |
-| `home` | 2 | 메인(`index.html`), 로딩(`loading.html`) |
-| `auth` | 10 | 로그인, 회원가입, 아이디/비밀번호 찾기, 회원 탈퇴, 접근 오류(`forbidden.html` 등) |
-| `movies` | 7 | 검색, 검색 결과, 전체 장르, 장르별 영화, 영화 상세, 기본정보, 출연/제작진 |
-| `people` | 2 | 인물 검색 결과(`person-results.html`), 인물 참여 영화(`person-films.html`) |
-| `board` | 6 | 자유게시판 목록, 글 상세, 내 글 상세, 작성, 수정, 입력 오류 |
-| `mypage` | 7 | 마이페이지, 계정 정보, 찜한 영화, 볼 영화, 좋아하는 배우, 영화/배우 선택 팝업 |
-| `support` | 6 | 고객지원, 공지사항, FAQ, 문의 작성, 문의 내역, 건의사항 |
-| `ai` | 2 | AI 추천 채팅(`ai.html`), 추천 채팅 리스트(`recommendations.html`) |
-| `admin` | 9 | 관리자 대시보드, 회원 관리, 문의 관리/답변 팝업, 공지 관리/상세, 영화 DB 관리/추가/수정 |
-| `tools` | 2 | 페이지 목록(`page-list.html`), UI 테스트 도구(`test.html`) |
+| **홈** (`home`) | 2 | 메인 화면(`index.html`), 로딩 화면(`loading.html`) |
+| **회원** (`auth`) | 10 | 로그인, 회원가입, 아이디/비밀번호 찾기, 회원 탈퇴, 오류 안내(`forbidden.html` 등) |
+| **영화** (`movies`) | 7 | 검색창, 검색 결과, 전체 장르, 장르별 목록, 영화 상세, 기본정보, 출연/제작진 |
+| **인물** (`people`) | 2 | 인물 검색 결과, 인물 참여 영화 목록 |
+| **게시판** (`board`) | 6 | 자유게시판 목록, 글 상세, 내 글 상세, 새 글 쓰기, 수정, 입력 오류 |
+| **마이페이지** (`mypage`) | 7 | 마이페이지 홈, 계정 정보, 찜한 영화, 볼 영화, 좋아하는 배우, 영화/배우 선택 팝업 |
+| **고객센터** (`support`) | 6 | 고객지원 홈, 공지사항, FAQ, 문의 쓰기, 문의 내역, 건의사항 |
+| **AI 추천** (`ai`) | 2 | AI 추천 채팅(`ai.html`), 추천 채팅 리스트(`recommendations.html`) |
+| **관리자** (`admin`) | 9 | 대시보드, 회원 관리, 문의 관리/답변 팝업, 공지 관리/상세, 영화 DB 관리/추가/수정 |
+| **검토 도구** (`tools`) | 2 | 전체 페이지 목록(`page-list.html`), UI 테스트 도구(`test.html`) |
 
-### 7.2 JavaScript 로드 구조 (`common_scripts.json` & `templates/components/scripts.html`)
-공통 스크립트는 아래 순서로 로드되며, **순서를 바꾸면 전역 객체 초기화가 깨질 수 있습니다.**
-1. `kmrd-ui.js` (검토/로딩 도구 및 KMRD 화면 연결)
-2. `01-data-api.js` (API 요청 헬퍼, 포스터/인물 캐시)
-3. `02-ui-components.js` (공통 헤더·카드·폼·테이블 조각)
-4. `03-profile.js` (사용자 프로필 및 상태 관리)
-5. `04-movie-person.js` (영화 상세·인물·참여작 렌더링)
-6. `05-legacy-pages.js` (기존 레거시 화면 호환 함수)
-7. `06-navigation.js` (페이지 판별, 링크 이동, 공통 검색 이벤트)
-8. `07-responsive.js` (PC/모바일 반응형 동작)
-9. `08-popup.js` (팝업 스크롤/포커스 제어)
-10. `09-start.js` (`installKMRD` 및 전체 화면 초기화)
-11. 도메인별 UI 스크립트: `ai-ui.js`, `mypage-ui.js`, `board-ui.js`, `support-ui.js`, `admin-ui.js` (및 `auth-ui.js`, `review-events.js`, `test-tool.js`)
+### 7.2 자바스크립트(`static/js/`) 불러오는 순서
+화면이 동작할 때 아래 순서대로 파일이 읽힙니다. **순서를 바꾸면 앞 파일의 기능을 찾지 못해 화면이 멈출 수 있으니 유지하세요.**
+1. `kmrd-ui.js` (화면 기본 연결 도구)
+2. `01-data-api.js` ~ `09-start.js` (API 통신, 공통 버튼·카드, 검색, 반응형, 팝업, 시작 초기화)
+3. 기능별 담당 파일: `ai-ui.js`, `mypage-ui.js`, `board-ui.js`, `support-ui.js`, `admin-ui.js` (및 `auth-ui.js`, `review-events.js`, `test-tool.js`)
 
-### 7.3 프론트엔드 수정 시 주의사항
-- `preview/` 폴더의 HTML은 `build_preview.py`가 자동 생성하는 산출물입니다. **화면을 고칠 때는 반드시 `templates/` 또는 `static/`을 수정**한 뒤 `build_preview.py`를 실행하세요.
+### 7.3 화면 수정 시 가장 많이 하는 실수 주의!
+- ⚠️ **`preview/` 폴더의 파일을 직접 수정하지 마세요!**  
+  `preview/`는 `build_preview.py`가 자동으로 만들어 내는 결과물이라 다음에 다시 실행하면 수정한 내용이 싹 사라집니다.  
+  **반드시 `templates/` 또는 `static/`을 수정한 뒤** `build_preview.py`를 실행해 주세요.
 
 ---
 
-## 8. 검증·테스트 방법 및 최근 주요 변경 이력
+## 8. 점검 방법 및 최근 업데이트 기록
 
-### 8.1 프로젝트 무결성 검증
-1. **정적 링크·템플릿 검증:**
-   ```powershell
-   .\.venv\Scripts\python.exe tests\verify_project.py
-   ```
-2. **서버·DB·외부 API 상태 확인:** 서버 실행 후 아래 URL을 호출합니다.
-   - `http://127.0.0.1:8000/api/health`
-   - `http://127.0.0.1:8000/api/providers/check`
+### 8.1 파일이나 링크가 깨지지 않았는지 자동 검사하기
+```powershell
+.\.venv\Scripts\python.exe tests\verify_project.py
+```
+서버를 켠 상태에서 아래 주소를 브라우저로 열면 서버·DB·외부 API 상태를 바로 확인할 수 있습니다.
+- `http://127.0.0.1:8000/api/health`
+- `http://127.0.0.1:8000/api/providers/check`
 
-### 8.2 최근 주요 개발·수정 이력 (Git 커밋 기준)
-- `b7d36d7` 관리자 영화 상영일·상영등급 보완, 포스터·게시판 첨부파일 업로드(`/api/images/upload`) 및 예고편 매칭 개선
-- `bcbed93` 인증·API 진단 라우터(`/api/providers/check`) 추가, 영화 포스터·줄거리 매칭 개선 및 검증 스크립트 최신화
-- `8f520c2`, `58c68f9` `README.md` 팀원 소개 및 사이트 스크린샷 정리
-- `ba8aeb3`, `7c2b2f4`, `745d693` 관리자 영화 DB 등록/수정/삭제 API 및 추가/수정 팝업 구현
+### 8.2 최근까지 완료된 주요 작업 (Git 기록 요약)
+- `b7d36d7` 관리자 영화 상영일·상영등급 보완, 포스터·게시판 사진 업로드(`/api/images/upload`) 및 예고편 매칭 개선
+- `bcbed93` 인증·외부 API 진단 기능(`/api/providers/check`) 추가, 영화 포스터·줄거리 매칭 개선 및 검증 도구 최신화
+- `ba8aeb3`, `7c2b2f4`, `745d693` 관리자 영화 DB 등록·수정·삭제 기능 및 팝업 구현
 - `f2cf48c`, `2768550` AI 추천 채팅 기록 및 추천 영화 DB 저장 연동
-- `209f5aa`, `5472555`, `16ac367`, `bb1d1ae` 마이페이지 관심 영화·배우 프로필 이미지 표시 및 별점/관심목록 DB 저장 연동
+- `209f5aa`, `5472555`, `16ac367`, `bb1d1ae` 마이페이지 관심 영화·배우 사진 표시 및 별점/관심목록 DB 저장 연동
 
 ---
 
-## 9. 보안·운영 주의사항 및 참고 문서
+## 9. 자주 막히는 상황 해결집 (Q&A)
 
-### 9.1 운영 및 보안 체크리스트
-- [ ] **`.env` 파일 Git 커밋 금지:** `.gitignore` 상태를 유지하고, API 키나 DB 비밀번호가 노출되지 않도록 주의하세요.
-- [ ] **운영 배포 시 `ALLOW_ADMIN_DEV=false` 확인:** 개발 편의를 위해 `true`로 바꿨다면 배포 전 반드시 `false`로 되돌려야 관리자 페이지가 보호됩니다.
-- [ ] **`SECRET_KEY` 교체:** 기본값(`dev-only-change-this-in-env`) 대신 충분히 긴 무작위 문자열을 `.env`에 설정하세요.
-- [ ] **원본 데이터 백업:** 운영 DB 스키마 변경이나 대량 작업 전 반드시 백업을 수행하세요.
+- **Q1. 관리자 페이지(`/assets/admin.html`)에 들어갔는데 "접근 오류" 화면으로 튕겨요!**  
+  👉 정상 보안 동작입니다. 관리자 권한이 있는 계정으로 로그인하거나, 내 PC에서 화면만 급히 확인해야 할 때는 `.env` 파일의 `ALLOW_ADMIN_DEV=true`로 잠시 바꾼 뒤 서버를 다시 켜세요. *(단, 실제 배포할 때는 반드시 `false`로 되돌려야 합니다!)*
 
-### 9.2 함께 읽어보면 좋은 기존 문서
-- [README.md](file:///f:/Popcorn/README.md) — 프로젝트 소개 및 팀원 정보
-- [BACKEND_START_GUIDE_KR.md](file:///f:/Popcorn/BACKEND_START_GUIDE_KR.md) — VS Code 기반 초보자용 시작 가이드
-- [docs/01_START_HERE.md](file:///f:/Popcorn/docs/01_START_HERE.md) — Jinja2 템플릿 및 프론트엔드 구조 설명
-- [docs/02_PAGE_GUIDE.md](file:///f:/Popcorn/docs/02_PAGE_GUIDE.md) — 화면별 구조 가이드
-- [docs/03_VALIDATION.md](file:///f:/Popcorn/docs/03_VALIDATION.md) — 검증 절차 가이드
-- [docs/API_CONTRACT.md](file:///f:/Popcorn/docs/API_CONTRACT.md) — 초기 API 계약 명세
+- **Q2. HTML 화면 문구를 고쳤는데 `Live Server`로 열면 예전 화면 그대로 나와요!**  
+  👉 `templates/`를 고친 뒤 `preview/`를 갱신하지 않아서 그렇습니다. 터미널에서 `.\.venv\Scripts\python.exe build_preview.py`를 한 번 실행한 뒤 새로고침해 보세요. (참고: `main.py` 서버 주소 `http://127.0.0.1:8000/`은 `build_preview.py` 없이도 바로 반영됩니다.)
+
+- **Q3. 영화 포스터나 예고편이 안 나와요!**  
+  👉 `.env` 파일에 `TMDB_API_KEY`, `OMDB_API_KEY`, `YOUTUBE_API_KEY`가 제대로 입력되어 있는지 확인하고, 브라우저에서 `http://127.0.0.1:8000/api/providers/check`를 열어 어느 외부 API가 막혔는지 확인해 보세요.
+
+- **Q4. `main.py`를 실행했는데 "모듈을 찾을 수 없다(`ModuleNotFoundError`)"고 떠요!**  
+  👉 기본 파이썬이 아니라 가상환경(`.venv`) 파이썬으로 실행해야 합니다. [3.2 설치 명령](#32-처음-딱-한-번만-하는-설치-powershell-복사붙여넣기)을 실행한 뒤 `.\.venv\Scripts\python.exe main.py`로 실행해 보세요.
+
+---
+
+## 10. 운영·보안 필수 체크리스트 & 참고 문서
+
+### 10.1 배포·공유 전 꼭 확인하세요
+- [ ] **`.env` 파일 GitHub 업로드 금지:** 비밀번호와 API 키가 유출되지 않도록 `.gitignore` 설정을 유지하세요.
+- [ ] **`ALLOW_ADMIN_DEV=false` 확인:** 실서비스에 올리기 전 관리자 임시 개방 옵션이 꺼져 있는지 반드시 확인하세요.
+- [ ] **`SECRET_KEY` 변경:** 기본 예시 문구 대신 남이 추측할 수 없는 긴 문자열로 바꿔서 사용하세요.
+- [ ] **데이터베이스 백업:** 큰 작업 전에는 반드시 DB 데이터를 백업해 두세요.
+
+### 10.2 함께 보면 좋은 기존 문서
+- [README.md](file:///f:/Popcorn/README.md) — 프로젝트 소개 및 팀원 안내
+- [BACKEND_START_GUIDE_KR.md](file:///f:/Popcorn/BACKEND_START_GUIDE_KR.md) — VS Code 클릭으로 시작하는 비전공자용 백엔드 가이드
+- [docs/01_START_HERE.md](file:///f:/Popcorn/docs/01_START_HERE.md) — 화면(Jinja2)과 자바스크립트 동작 원리
+- [docs/02_PAGE_GUIDE.md](file:///f:/Popcorn/docs/02_PAGE_GUIDE.md) — 페이지별 상세 안내
+- [docs/03_VALIDATION.md](file:///f:/Popcorn/docs/03_VALIDATION.md) — 프로젝트 검증 절차
+- [docs/API_CONTRACT.md](file:///f:/Popcorn/docs/API_CONTRACT.md) — 초기 API 약속 명세
