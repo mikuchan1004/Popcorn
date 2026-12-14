@@ -4,6 +4,7 @@
 ====================================================================
 AI 추천 화면(ai.html, recommendations.html)과 연결할 추천 로직을 작성하는 곳입니다.
 """
+import json
 import re
 from typing import Any, Dict, List, Optional
 
@@ -103,6 +104,28 @@ def _save_recommended_movies(user_id: int, movie_ids: List[int]) -> int:
             raise
 
     return saved_count
+
+def _save_chat_history(
+    user_id: int, prompt: str, reply: str, items: List[Dict[str, Any]]
+) -> int:
+    """AI 채팅 질문·답변·추천 영화 목록을 ai_chat_history 테이블에 저장합니다."""
+    items_json = json.dumps(items, ensure_ascii=False)
+    with get_db_connection() as conn:
+        try:
+            with conn.cursor() as cur:
+                cur.execute(
+                    """
+                    INSERT INTO ai_chat_history (user_id, prompt, reply, items_json, created_at)
+                    VALUES (%s, %s, %s, %s, NOW())
+                    """,
+                    (user_id, prompt[:500], reply, items_json),
+                )
+                chat_id = int(cur.lastrowid or 0)
+            conn.commit()
+            return chat_id
+        except Exception:
+            conn.rollback()
+            raise
 
 
 @router.post("/recommend", summary="AI 영화 추천 요청")
@@ -260,8 +283,17 @@ def recommend(body: RecommendRequest, request: Request):
         if items
         else f"'{prompt}' 조건에 맞는 영화를 찾지 못해 인기 영화를 안내해 드려요."
     )
+    session_user = _get_optional_session_user(request)
+    saved_count = 0
+    chat_id = None
+    if session_user:
+        uid = int(session_user["user_id"])
+        if movie_ids:
+            saved_count = _save_recommended_movies(uid, movie_ids)
+        chat_id = _save_chat_history(uid, prompt, reply, items)
 
     return {
+        "chat_id": chat_id,
         "prompt": prompt,
         "reply": reply,
         "matched_genres": matched_genres,
@@ -335,3 +367,43 @@ def recommendation_history(request: Request, limit: int = 20):
         "items": items,
         "total": len(items),
     }
+
+@router.get("/chats", summary="내 AI 채팅 내역 조회")
+def list_chat_history(request: Request, limit: int = 20):
+    from backend.routers.auth import get_current_user
+
+    user = get_current_user(request)
+    user_id = int(user["user_id"])
+    safe_limit = max(1, min(int(limit or 20), 50))
+
+    rows = query_all(
+        """
+        SELECT chat_id, prompt, reply, items_json, created_at
+        FROM ai_chat_history
+        WHERE user_id = %s
+        ORDER BY created_at DESC, chat_id DESC
+        LIMIT %s
+        """,
+        (user_id, safe_limit),
+    )
+
+    chats: List[Dict[str, Any]] = []
+    for r in rows:
+        created = r.get("created_at")
+        try:
+            parsed_items = json.loads(r.get("items_json") or "[]")
+            if not isinstance(parsed_items, list):
+                parsed_items = []
+        except Exception:
+            parsed_items = []
+        chats.append(
+            {
+                "chat_id": int(r["chat_id"]),
+                "prompt": r.get("prompt") or "",
+                "reply": r.get("reply") or "",
+                "items": parsed_items,
+                "created_at": created.strftime("%Y-%m-%d %H:%M:%S") if hasattr(created, "strftime") else str(created or ""),
+            }
+        )
+
+    return {"items": chats, "total": len(chats)}
