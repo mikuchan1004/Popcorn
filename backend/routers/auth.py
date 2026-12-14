@@ -20,7 +20,7 @@ import pymysql
 from fastapi import APIRouter, HTTPException, Request, Response
 from pydantic import BaseModel
 from backend.config import SECRET_KEY
-from backend.db import get_db_connection, query_one
+from backend.db import execute_write, get_db_connection, query_all, query_one
 from backend.routers.common import not_ready
 
 SESSION_COOKIE_NAME = "popcorn_session"
@@ -105,6 +105,70 @@ def clear_session_cookie(response: Response) -> None:
         path="/",
         samesite="lax",
     )
+
+
+RESET_TOKEN_MAX_AGE_SECONDS = 600  # 10분
+
+
+def create_reset_token(user_id: int, username: str, max_age: int = RESET_TOKEN_MAX_AGE_SECONDS) -> str:
+    """비밀번호 재설정 본인 확인용 단기 서명 토큰 생성"""
+    payload = {
+        "purpose": "password_reset",
+        "uid": int(user_id),
+        "username": username or "",
+        "exp": int(time.time()) + int(max_age),
+    }
+    payload_b64 = _b64url_encode(
+        json.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+    )
+    sig = hmac.new(
+        SECRET_KEY.encode("utf-8"),
+        payload_b64.encode("ascii"),
+        hashlib.sha256,
+    ).digest()
+    return f"{payload_b64}.{_b64url_encode(sig)}"
+
+
+def verify_reset_token(token: Optional[str]) -> Optional[Dict[str, Any]]:
+    """비밀번호 재설정 토큰의 서명·용도·만료 시각 검증"""
+    if not token or not isinstance(token, str) or "." not in token:
+        return None
+    parts = token.split(".", 1)
+    if len(parts) != 2 or not parts[0] or not parts[1]:
+        return None
+    payload_b64, sig_b64 = parts
+    expected_sig = hmac.new(
+        SECRET_KEY.encode("utf-8"),
+        payload_b64.encode("ascii"),
+        hashlib.sha256,
+    ).digest()
+    try:
+        actual_sig = _b64url_decode(sig_b64)
+        if not hmac.compare_digest(actual_sig, expected_sig):
+            return None
+        payload = json.loads(_b64url_decode(payload_b64).decode("utf-8"))
+    except Exception:
+        return None
+
+    if not isinstance(payload, dict) or payload.get("purpose") != "password_reset":
+        return None
+    uid = payload.get("uid")
+    exp = payload.get("exp")
+    if not isinstance(uid, int) or uid <= 0:
+        return None
+    if not isinstance(exp, (int, float)) or exp < time.time():
+        return None
+    return payload
+
+
+def _mask_login_id(login_id: str) -> str:
+    """아이디 일부를 마스킹해 안전하게 반환 (예: pop****)"""
+    text = (login_id or "").strip()
+    if len(text) <= 2:
+        return (text[:1] + "*") if text else ""
+    if len(text) <= 4:
+        return text[:2] + ("*" * (len(text) - 2))
+    return text[:3] + ("*" * (len(text) - 3))
 
 router = APIRouter(prefix="/api/auth", tags=["01. 회원 인증 (Auth)"])
 
@@ -200,6 +264,22 @@ class SignupRequest(BaseModel):
 class WithdrawRequest(BaseModel):
     username: str = ""
     password: str = ""
+
+
+class FindIdRequest(BaseModel):
+    name: str = ""
+    email: str = ""
+
+
+class FindPasswordRequest(BaseModel):
+    name: str = ""
+    email: str = ""
+    username: str = ""
+
+
+class ResetPasswordRequest(BaseModel):
+    reset_token: str = ""
+    new_password: str = ""
 
 
 # --- API 목록 ---
@@ -553,4 +633,128 @@ def session(request: Request, response: Response):
         "authenticated": True,
         "role": user.get("role") or payload.get("role") or "member",
         "nickname": user.get("nickname") or payload.get("nickname") or "",
+    }
+
+
+@router.post("/find-id", summary="아이디 찾기")
+def find_id(body: FindIdRequest):
+    """이름과 이메일로 일치하는 회원의 마스킹된 아이디를 조회합니다."""
+    name = (body.name or "").strip()
+    email = (body.email or "").strip()
+
+    if not name or len(name) > 50:
+        raise HTTPException(status_code=422, detail="이름을 올바르게 입력해 주세요.")
+    if not email or len(email) > 255 or not EMAIL_PATTERN.fullmatch(email):
+        raise HTTPException(status_code=422, detail="올바른 이메일 주소를 입력해 주세요.")
+
+    rows = query_all(
+        """
+        SELECT user_id, login_id, user_status_id
+        FROM users
+        WHERE name = %s AND LOWER(email) = LOWER(%s)
+        ORDER BY user_id ASC
+        """,
+        (name, email),
+    )
+
+    active_ids = [
+        str(r["login_id"])
+        for r in rows
+        if r.get("login_id") and int(r.get("user_status_id") or 0) != 3
+    ]
+    if not active_ids:
+        raise HTTPException(
+            status_code=404,
+            detail="일치하는 회원 정보를 찾을 수 없습니다.",
+        )
+
+    masked_list = [_mask_login_id(uid) for uid in active_ids]
+    return {
+        "ok": True,
+        "masked_username": masked_list[0],
+        "masked_usernames": masked_list,
+        "message": "일치하는 아이디를 찾았습니다.",
+    }
+
+
+@router.post("/find-password", summary="비밀번호 찾기 본인 확인")
+def find_password(body: FindPasswordRequest):
+    """이름·이메일·아이디가 일치하는 회원인지 확인하고 비밀번호 재설정 토큰을 발급합니다."""
+    name = (body.name or "").strip()
+    email = (body.email or "").strip()
+    username = (body.username or "").strip()
+
+    if not name or len(name) > 50:
+        raise HTTPException(status_code=422, detail="이름을 올바르게 입력해 주세요.")
+    if not email or len(email) > 255 or not EMAIL_PATTERN.fullmatch(email):
+        raise HTTPException(status_code=422, detail="올바른 이메일 주소를 입력해 주세요.")
+    if not username or not LOGIN_ID_PATTERN.fullmatch(username):
+        raise HTTPException(status_code=422, detail="아이디를 올바르게 입력해 주세요.")
+
+    user = query_one(
+        """
+        SELECT user_id, login_id, user_status_id
+        FROM users
+        WHERE login_id = %s AND name = %s AND LOWER(email) = LOWER(%s)
+        """,
+        (username, name, email),
+    )
+    if user is None:
+        raise HTTPException(
+            status_code=404,
+            detail="일치하는 회원 정보를 찾을 수 없습니다.",
+        )
+    if int(user.get("user_status_id") or 0) == 3:
+        raise HTTPException(
+            status_code=403,
+            detail="이용이 정지된 계정입니다.",
+        )
+
+    reset_token = create_reset_token(
+        user_id=int(user["user_id"]),
+        username=str(user["login_id"]),
+    )
+    return {
+        "ok": True,
+        "verified": True,
+        "reset_token": reset_token,
+        "message": "본인 확인이 완료되었습니다. 새 비밀번호를 설정해 주세요.",
+    }
+
+
+@router.post("/reset-password", summary="비밀번호 재설정")
+def reset_password(body: ResetPasswordRequest):
+    """본인 확인 토큰을 검증한 뒤 새 비밀번호 해시로 변경합니다."""
+    payload = verify_reset_token(body.reset_token)
+    if payload is None:
+        raise HTTPException(
+            status_code=401,
+            detail="재설정 인증이 만료되었거나 올바르지 않습니다. 다시 시도해 주세요.",
+        )
+
+    new_password = body.new_password or ""
+    if not is_valid_password(new_password):
+        raise HTTPException(
+            status_code=422,
+            detail="비밀번호는 영문·숫자·특수문자를 포함한 8~20자(공백 제외)로 입력해 주세요.",
+        )
+
+    new_hash = hash_password(new_password)
+    affected = execute_write(
+        """
+        UPDATE users
+        SET password_hash = %s
+        WHERE user_id = %s AND login_id = %s AND user_status_id != 3
+        """,
+        (new_hash, int(payload["uid"]), str(payload["username"])),
+    )
+    if affected < 1:
+        raise HTTPException(
+            status_code=404,
+            detail="회원 정보를 찾을 수 없거나 변경할 수 없는 계정입니다.",
+        )
+
+    return {
+        "ok": True,
+        "message": "비밀번호가 성공적으로 변경되었습니다. 새 비밀번호로 로그인해 주세요.",
     }

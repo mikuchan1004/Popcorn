@@ -37,6 +37,7 @@
         if (!r.ok) {
             let e = new Error('auth');
             e.status = r.status;
+            e.detail = typeof j.detail === 'string' ? j.detail : '';
             throw e;
         }
         return j;
@@ -44,7 +45,8 @@
     finally {
         clearTimeout(timer);
     } }
-    function errorMessage(e) { return e.status === 503 ? '회원 인증 서버가 아직 연결되지 않았습니다.' : e.status === 401 ? '아이디 또는 비밀번호가 일치하지 않습니다.' : e.status === 409 ? '이미 사용 중인 아이디입니다.' : e.status === 422 ? '입력 조건을 다시 확인해 주세요.' : '일시적인 오류가 발생했습니다. 다시 시도해 주세요.'; }
+    function errorMessage(e) { if (e.detail)
+        return e.detail; return e.status === 503 ? '회원 인증 서버가 아직 연결되지 않았습니다.' : e.status === 401 ? '아이디 또는 비밀번호가 일치하지 않습니다.' : e.status === 404 ? '일치하는 회원 정보를 찾을 수 없습니다.' : e.status === 409 ? '이미 사용 중인 아이디입니다.' : e.status === 422 ? '입력 조건을 다시 확인해 주세요.' : '일시적인 오류가 발생했습니다. 다시 시도해 주세요.'; }
     function fail(field, msg, title = '입력 확인') { field?.setAttribute('aria-invalid', 'true'); return alert(title, msg).then(() => field?.focus()); }
     function busy(form, on) { form.dataset.authBusy = String(on); form.querySelectorAll('button').forEach(b => b.disabled = on); }
     function values(form) { return Object.fromEntries(new FormData(form)); }
@@ -199,6 +201,95 @@
                 await alert('회원가입 실패', errorMessage(e));
             } });
         }
+        if (page === 'find-id')
+            bindForm(form, async (v) => { const name = String(v.name || '').trim(), email = String(v.email || '').trim(); if (!name)
+                return fail(form.name, '이름을 입력해 주세요.'); if (!email || !form.email.validity.valid)
+                return fail(form.email, '올바른 이메일 주소를 입력해 주세요.'); try {
+                if (review) {
+                    await alert('아이디 찾기 (UI 검토)', '예시 아이디: pop****');
+                    return;
+                }
+                const r = await call('find-id', { name, email });
+                const list = Array.isArray(r.masked_usernames) && r.masked_usernames.length ? r.masked_usernames : [r.masked_username].filter(Boolean);
+                const box = el('div');
+                box.append(el('p', '가입된 아이디를 찾았습니다.'));
+                box.append(el('p', list.join(', '), 'auth-good'));
+                const goLogin = await dialog('아이디 찾기 결과', box, [{ label: '닫기', value: false, cls: 'secondary' }, { label: '로그인하러 가기', value: true }]);
+                if (goLogin)
+                    location.replace(path('login'));
+            }
+            catch (e) {
+                await alert('아이디 찾기 실패', errorMessage(e));
+            } });
+        if (page === 'find-password')
+            bindForm(form, async (v) => { const name = String(v.name || '').trim(), email = String(v.email || '').trim(), username = String(v.username || '').trim(); if (!name)
+                return fail(form.name, '이름을 입력해 주세요.'); if (!email || !form.email.validity.valid)
+                return fail(form.email, '올바른 이메일 주소를 입력해 주세요.'); if (!username)
+                return fail(form.username, '아이디를 입력해 주세요.'); try {
+                if (review) {
+                    await alert('비밀번호 찾기 (UI 검토)', '본인 확인 UI 예시입니다.');
+                    return;
+                }
+                const r = await call('find-password', { name, email, username });
+                if (!r.verified || !r.reset_token)
+                    throw Object.assign(new Error(), { status: 404 });
+                const changed = await new Promise(resolve => {
+                    const d = el('dialog', '', 'auth-dialog');
+                    d.setAttribute('aria-label', '새 비밀번호 설정');
+                    d.append(el('h2', '새 비밀번호 설정'), el('p', '영문·숫자·특수문자 포함 8~20자(공백 제외)로 입력해 주세요.', 'muted'));
+                    const pw1 = el('input'), pw2 = el('input'), err = el('p', '', 'auth-bad');
+                    pw1.type = pw2.type = 'password';
+                    pw1.placeholder = '새 비밀번호';
+                    pw2.placeholder = '새 비밀번호 확인';
+                    pw1.style.marginTop = '8px';
+                    pw2.style.marginTop = '8px';
+                    err.style.minHeight = '1.2em';
+                    d.append(pw1, pw2, err);
+                    const row = el('div', '', 'row auth-dialog-actions');
+                    const cancelBtn = el('button', '취소', 'btn secondary'), submitBtn = el('button', '비밀번호 변경', 'btn');
+                    cancelBtn.type = submitBtn.type = 'button';
+                    row.append(cancelBtn, submitBtn);
+                    d.append(row);
+                    let done = false;
+                    cancelBtn.onclick = () => d.close();
+                    submitBtn.onclick = async () => {
+                        const p1 = pw1.value, p2 = pw2.value;
+                        if (!policy.password(p1)) {
+                            err.textContent = '비밀번호 조건(영문·숫자·특수문자 포함 8~20자, 공백 제외)을 확인해 주세요.';
+                            pw1.focus();
+                            return;
+                        }
+                        if (p1 !== p2) {
+                            err.textContent = '비밀번호가 일치하지 않습니다.';
+                            pw2.focus();
+                            return;
+                        }
+                        submitBtn.disabled = true;
+                        err.textContent = '';
+                        try {
+                            await call('reset-password', { reset_token: r.reset_token, new_password: p1 });
+                            done = true;
+                            d.close();
+                        }
+                        catch (ex) {
+                            err.textContent = errorMessage(ex);
+                            submitBtn.disabled = false;
+                        }
+                    };
+                    d.addEventListener('cancel', e => { e.preventDefault(); d.close(); });
+                    d.addEventListener('close', () => { d.remove(); resolve(done); }, { once: true });
+                    document.body.append(d);
+                    d.showModal();
+                    pw1.focus();
+                });
+                if (changed) {
+                    await alert('비밀번호 변경 완료', '새 비밀번호로 로그인해 주세요.');
+                    location.replace(path('login'));
+                }
+            }
+            catch (e) {
+                await alert('비밀번호 찾기 실패', errorMessage(e));
+            } });
         if (page === 'withdraw-confirm')
             bindForm(form, async (v) => { if (!v.username.trim())
                 return fail(form.username, '아이디를 입력해 주세요.'); if (!v.password)

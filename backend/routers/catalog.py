@@ -6,6 +6,7 @@
 자세한 응답 구조 예시는 `docs/API_CONTRACT.md`와 `preview_support/preview-data.js`를 참고하세요.
 """
 import json
+import re
 import time
 from typing import Any, Dict, List, Optional
 from urllib.parse import urlencode
@@ -737,6 +738,8 @@ def catalog_movie(
         movie["poster_url"] = art.get("poster_url", "")
         movie["backdrop_url"] = art.get("backdrop_url", "")
         movie["poster_source"] = art.get("poster_source", "")
+        if not movie.get("overview") and art.get("overview"):
+            movie["overview"] = art.get("overview", "")
     except Exception:
         pass
 
@@ -754,6 +757,7 @@ def catalog_movie(
 # ==================================================
 EXTERNAL_MEDIA_TIMEOUT = 6
 ARTWORK_CACHE_TTL_SECONDS = 3600
+ARTWORK_MISS_CACHE_TTL_SECONDS = 60
 _artwork_cache: Dict[str, Dict[str, Any]] = {}
 
 def _fetch_external_json(url: str) -> Optional[Dict[str, Any]]:
@@ -779,30 +783,190 @@ def _clean_media_title(value: Any) -> str:
     return text
 
 
-def _search_tmdb_movie_artwork(title: str, original_title: str, year: str) -> Dict[str, str]:
+def _normalize_title_for_match(text: str) -> str:
+    """제목 비교를 위해 소문자·공백·특수문자를 정규화합니다."""
+    cleaned = re.sub(r"\([^)]*\)|\[[^\]]*\]", " ", str(text or ""))
+    cleaned = re.sub(r"[^0-9a-zA-Z가-힣]", "", cleaned)
+    return cleaned.lower()
+
+
+def _expand_title_variants(raw_title: str) -> List[str]:
+    """'Matrix, The'나 부제·괄호 표기를 검색 가능한 후보 목록으로 확장합니다."""
+    text = _clean_media_title(raw_title)
+    if not text:
+        return []
+
+    variants: List[str] = []
+
+    def _add(val: str) -> None:
+        v = " ".join(val.split()).strip()
+        if v and v not in variants:
+            variants.append(v)
+
+    _add(text)
+    no_parens = re.sub(r"\([^)]*\)|\[[^\]]*\]", " ", text)
+    _add(no_parens)
+
+    for candidate in list(variants):
+        match = re.match(r"^(.+?),\s*(The|A|An)$", candidate, re.IGNORECASE)
+        if match:
+            _add(f"{match.group(2)} {match.group(1)}")
+
+    for sep in (":", " - "):
+        if sep in text:
+            head = text.split(sep, 1)[0].strip()
+            if len(head) >= 2:
+                _add(head)
+
+    return variants
+
+
+def _extract_release_year(date_text: Any) -> Optional[int]:
+    match = re.search(r"(19\d{2}|20\d{2})", str(date_text or ""))
+    return int(match.group(1)) if match else None
+
+
+def _score_title_pair(cand_titles: List[str], target_titles: List[str]) -> float:
+    best = 0.0
+    for cand in cand_titles:
+        cand_raw = cand.strip().lower()
+        cand_norm = _normalize_title_for_match(cand)
+        if not cand_norm:
+            continue
+        for target in target_titles:
+            target_raw = target.strip().lower()
+            target_norm = _normalize_title_for_match(target)
+            if not target_norm:
+                continue
+            if cand_raw == target_raw:
+                best = max(best, 60.0)
+            elif cand_norm == target_norm:
+                best = max(best, 50.0)
+            elif (
+                len(cand_norm) >= 2
+                and len(target_norm) >= 2
+                and (cand_norm in target_norm or target_norm in cand_norm)
+            ):
+                ratio = min(len(cand_norm), len(target_norm)) / max(len(cand_norm), len(target_norm))
+                if ratio >= 0.45:
+                    best = max(best, 25.0)
+    return best
+
+
+def _score_tmdb_candidate(
+    item: Dict[str, Any],
+    target_titles: List[str],
+    target_year: Optional[int],
+    is_korean_movie: bool,
+) -> tuple[float, float]:
+    cand_titles = [
+        str(item.get("title") or "").strip(),
+        str(item.get("original_title") or "").strip(),
+    ]
+    title_score = _score_title_pair(cand_titles, target_titles)
+    score = title_score
+
+    cand_year = _extract_release_year(item.get("release_date"))
+    if target_year is not None and cand_year is not None:
+        diff = abs(cand_year - target_year)
+        if diff == 0:
+            score += 35.0
+        elif diff == 1:
+            score += 25.0
+        elif diff == 2:
+            score += 10.0
+        elif diff <= 4:
+            score -= 15.0
+        else:
+            score -= 45.0
+
+    orig_lang = str(item.get("original_language") or "").strip().lower()
+    if is_korean_movie and orig_lang == "ko":
+        score += 15.0
+    elif not is_korean_movie and orig_lang == "ko":
+        score -= 10.0
+
+    if item.get("poster_path"):
+        score += 5.0
+
+    pop = float(item.get("popularity") or 0.0)
+    score += min(pop / 100.0, 5.0)
+    return score, title_score
+
+
+def _fetch_tmdb_movie_detail_ko(tmdb_id: int) -> Dict[str, Any]:
+    if not TMDB_API_KEY or tmdb_id < 1:
+        return {}
+    params = {"api_key": TMDB_API_KEY, "language": "ko-KR"}
+    return _fetch_external_json(
+        f"https://api.themoviedb.org/3/movie/{tmdb_id}?" + urlencode(params)
+    ) or {}
+
+
+def _search_tmdb_movie_artwork(
+    title: str,
+    original_title: str,
+    year: str,
+    countries: Optional[List[str]] = None,
+) -> Dict[str, str]:
+    empty = {"poster_url": "", "backdrop_url": "", "poster_source": "", "overview": ""}
     if not TMDB_API_KEY:
-        return {"poster_url": "", "backdrop_url": "", "poster_source": ""}
+        return empty
+
+    ko_variants = _expand_title_variants(title)
+    en_variants = _expand_title_variants(original_title)
+    target_titles = list(dict.fromkeys(ko_variants + en_variants))
+    if not target_titles:
+        return empty
+
+    target_year = int(year) if year.isdigit() else None
+    country_text = " ".join(countries or [])
+    is_korean_movie = any(k in country_text for k in ("한국", "대한민국", "Korea"))
 
     queries: List[tuple[str, str]] = []
-    if original_title:
-        queries.append((original_title, "en-US"))
-    if title and title != original_title:
-        queries.append((title, "ko-KR"))
+    if is_korean_movie:
+        for q in ko_variants:
+            queries.append((q, "ko-KR"))
+        for q in en_variants:
+            if q not in ko_variants:
+                queries.append((q, "en-US"))
+    else:
+        for q in en_variants:
+            queries.append((q, "en-US"))
+        for q in ko_variants:
+            queries.append((q, "ko-KR"))
 
-    for query_text, lang in queries:
-        params = {
+    # 중복 쿼리 제거
+    seen_q = set()
+    unique_queries: List[tuple[str, str]] = []
+    for q, lang in queries:
+        key = (q.lower(), lang)
+        if key not in seen_q:
+            seen_q.add(key)
+            unique_queries.append((q, lang))
+
+    best_score = -999.0
+    best_title_score = 0.0
+    best_item: Optional[Dict[str, Any]] = None
+    best_lang = ""
+
+    for query_text, lang in unique_queries[:6]:
+        params: Dict[str, str] = {
             "api_key": TMDB_API_KEY,
             "query": query_text,
             "language": lang,
             "include_adult": "false",
         }
-        if year.isdigit():
-            params["year"] = year
+        if target_year is not None:
+            params["year"] = str(target_year)
+
         data = _fetch_external_json(
             "https://api.themoviedb.org/3/search/movie?" + urlencode(params)
         )
         results = (data or {}).get("results") or []
-        if not results and "year" in params:
+
+        # 연도 조건으로 못 찾았거나 고득점 후보가 없으면 연도 조건 없이 재조회
+        if target_year is not None and not results:
             params.pop("year", None)
             data = _fetch_external_json(
                 "https://api.themoviedb.org/3/search/movie?" + urlencode(params)
@@ -810,33 +974,93 @@ def _search_tmdb_movie_artwork(title: str, original_title: str, year: str) -> Di
             results = (data or {}).get("results") or []
 
         for item in results:
-            poster_path = item.get("poster_path") or ""
-            backdrop_path = item.get("backdrop_path") or ""
-            if poster_path or backdrop_path:
-                return {
-                    "poster_url": f"https://image.tmdb.org/t/p/w500{poster_path}" if poster_path else "",
-                    "backdrop_url": f"https://image.tmdb.org/t/p/w1280{backdrop_path}" if backdrop_path else "",
-                    "poster_source": "TMDB",
-                }
+            score, t_score = _score_tmdb_candidate(item, target_titles, target_year, is_korean_movie)
+            if score > best_score:
+                best_score = score
+                best_title_score = t_score
+                best_item = item
+                best_lang = lang
 
-    return {"poster_url": "", "backdrop_url": "", "poster_source": ""}
+        # 제목·연도가 정확히 맞고 포스터가 있으면 즉시 확정
+        if best_item and best_score >= 95.0 and best_item.get("poster_path"):
+            break
+
+    if best_item is None:
+        return empty
+    if target_year is not None and best_score < 55.0:
+        return empty
+    if target_year is None and best_title_score < 50.0:
+        return empty
+
+    poster_path = best_item.get("poster_path") or ""
+    backdrop_path = best_item.get("backdrop_path") or ""
+    overview = str(best_item.get("overview") or "").strip()
+
+    tmdb_id = best_item.get("id")
+    if isinstance(tmdb_id, int) and tmdb_id > 0 and (best_lang != "ko-KR" or not overview or not poster_path):
+        ko_detail = _fetch_tmdb_movie_detail_ko(tmdb_id)
+        ko_overview = str(ko_detail.get("overview") or "").strip()
+        if ko_overview:
+            overview = ko_overview
+        if not poster_path and ko_detail.get("poster_path"):
+            poster_path = ko_detail["poster_path"]
+        if not backdrop_path and ko_detail.get("backdrop_path"):
+            backdrop_path = ko_detail["backdrop_path"]
+
+    return {
+        "poster_url": f"https://image.tmdb.org/t/p/w500{poster_path}" if poster_path else "",
+        "backdrop_url": f"https://image.tmdb.org/t/p/w1280{backdrop_path}" if backdrop_path else "",
+        "poster_source": "TMDB" if poster_path else "",
+        "overview": overview,
+    }
 
 
-def _search_omdb_movie_poster(title: str, original_title: str, year: str) -> str:
+def _search_omdb_movie_info(title: str, original_title: str, year: str) -> Dict[str, str]:
+    empty = {"poster_url": "", "overview": ""}
     if not OMDB_API_KEY:
-        return ""
-    search_title = original_title or title
-    if not search_title:
-        return ""
+        return empty
 
-    params = {"apikey": OMDB_API_KEY, "t": search_title}
-    if year.isdigit():
-        params["y"] = year
-    data = _fetch_external_json("https://www.omdbapi.com/?" + urlencode(params))
-    poster = str((data or {}).get("Poster") or "").strip()
-    if poster.startswith("http") and poster.upper() != "N/A":
-        return poster
-    return ""
+    target_year = int(year) if year.isdigit() else None
+    search_candidates = _expand_title_variants(original_title) + _expand_title_variants(title)
+    seen = set()
+    ordered_titles: List[str] = []
+    for cand in search_candidates:
+        key = cand.lower()
+        if key not in seen:
+            seen.add(key)
+            ordered_titles.append(cand)
+
+    for search_title in ordered_titles[:3]:
+        params = {"apikey": OMDB_API_KEY, "t": search_title, "plot": "full"}
+        if target_year is not None:
+            params["y"] = str(target_year)
+        data = _fetch_external_json("https://www.omdbapi.com/?" + urlencode(params)) or {}
+
+        if str(data.get("Response", "")).lower() != "true" and target_year is not None:
+            params.pop("y", None)
+            data = _fetch_external_json("https://www.omdbapi.com/?" + urlencode(params)) or {}
+
+        if str(data.get("Response", "")).lower() != "true":
+            continue
+
+        omdb_year = _extract_release_year(data.get("Year"))
+        if target_year is not None and omdb_year is not None and abs(omdb_year - target_year) > 2:
+            continue
+
+        poster = str(data.get("Poster") or "").strip()
+        if poster.startswith("http://"):
+            poster = "https://" + poster[len("http://"):]
+        if not poster.startswith("https://") or poster.upper() == "N/A":
+            poster = ""
+
+        plot = str(data.get("Plot") or "").strip()
+        if plot.upper() == "N/A":
+            plot = ""
+
+        if poster or plot:
+            return {"poster_url": poster, "overview": plot}
+
+    return empty
 
 
 def get_movie_artwork(movie_id: str) -> Optional[Dict[str, Any]]:
@@ -861,25 +1085,32 @@ def get_movie_artwork(movie_id: str) -> Optional[Dict[str, Any]]:
     if row is None:
         return None
 
+    _, countries_map = _fetch_movie_meta([numeric_id])
+    countries = countries_map.get(numeric_id, [])
+
     title = _clean_media_title(row.get("title"))
     original_title = _clean_media_title(row.get("title_eng"))
     year = str(row["year"]) if row.get("year") is not None else ""
 
-    art = _search_tmdb_movie_artwork(title, original_title, year)
-    if not art["poster_url"]:
-        omdb_poster = _search_omdb_movie_poster(title, original_title, year)
-        if omdb_poster:
-            art["poster_url"] = omdb_poster
+    art = _search_tmdb_movie_artwork(title, original_title, year, countries=countries)
+    if not art["poster_url"] or not art["overview"]:
+        omdb_info = _search_omdb_movie_info(title, original_title, year)
+        if not art["poster_url"] and omdb_info["poster_url"]:
+            art["poster_url"] = omdb_info["poster_url"]
             art["poster_source"] = "OMDb"
+        if not art["overview"] and omdb_info["overview"]:
+            art["overview"] = omdb_info["overview"]
 
     result = {
         "movie_id": cache_key,
         "poster_url": art["poster_url"],
         "backdrop_url": art["backdrop_url"],
         "poster_source": art["poster_source"],
+        "overview": art["overview"],
     }
+    ttl = ARTWORK_CACHE_TTL_SECONDS if (result["poster_url"] or result["overview"]) else ARTWORK_MISS_CACHE_TTL_SECONDS
     _artwork_cache[cache_key] = {
-        "expires_at": now + ARTWORK_CACHE_TTL_SECONDS,
+        "expires_at": now + ttl,
         "data": result,
     }
     return result

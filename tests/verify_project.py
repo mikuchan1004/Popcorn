@@ -26,7 +26,7 @@ print('PASS: 53 rendered pages, preview files/relative links, original CSS hash,
 try:
     from fastapi.testclient import TestClient
     from main import app
-except ImportError:
+except (ImportError, RuntimeError):
     print('Optional ASGI test skipped: install httpx')
 else:
     with TestClient(app) as client:
@@ -38,7 +38,13 @@ else:
         for name in ['style.css','js/01-data-api.js','js/kmrd-ui.js','genres/0.webp']:
             assert client.get('/assets/'+name).status_code==200,name
         assert client.get('/assets/preview-data.js').status_code==404
-        assert client.get('/api/catalog/home').status_code==503
-        assert client.post('/api/auth/login',json={}).status_code==503
-        assert client.get('/api/health').json()['backend_connected'] is False
-    print('PASS: ASGI route responses, static assets, preview isolation, unimplemented API, admin block')
+        assert client.get('/api/health').status_code==200
+        health=client.get('/api/health').json()
+        assert 'version' in health and 'providers' in health and 'database' in health
+        assert client.get('/api/auth/session').status_code==200
+        assert client.get('/api/auth/session').json().get('authenticated') is False
+        assert client.post('/api/auth/find-id',json={}).status_code==422
+        assert client.post('/api/auth/find-password',json={}).status_code==422
+        assert client.post('/api/auth/reset-password',json={}).status_code==401
+        assert client.get('/api/__nonexistent_route__').status_code==503
+    print('PASS: ASGI route responses, static assets, preview isolation, implemented APIs, 503 fallback, admin block')

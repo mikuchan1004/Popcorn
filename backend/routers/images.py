@@ -17,7 +17,11 @@ router = APIRouter(prefix="/api/images", tags=["08. 이미지 중계 (Images)"])
 ALLOWED_IMAGE_HOSTS = {
     "image.tmdb.org",
     "m.media-amazon.com",
+    "images-na.ssl-images-amazon.com",
     "ia.media-imdb.com",
+    "images-amazon.com",
+    "images-eu.ssl-images-amazon.com",
+    "images.imdb.com",
     "i.ytimg.com",
     "img.youtube.com",
 }

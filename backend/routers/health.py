@@ -6,6 +6,12 @@
 OMDb / TMDB / YouTube API 키 등록 여부, 그리고 실제 DB 연결 상태를
 확인할 때 호출하는 주소입니다.
 """
+import json
+from typing import Any, Dict, List
+from urllib.error import HTTPError, URLError
+from urllib.parse import urlencode
+from urllib.request import Request as UrlRequest, urlopen
+
 from fastapi import APIRouter
 
 from backend.config import (
@@ -53,3 +59,71 @@ def health():
         "backend_connected": db_connected,
         "database": safe_db_info,
     }
+
+
+def _probe_json(url: str, timeout: float = 4.0) -> tuple[bool, Dict[str, Any], str]:
+    req = UrlRequest(
+        url,
+        headers={"User-Agent": "POPCORN-Health-Check/1.0", "Accept": "application/json"},
+    )
+    try:
+        with urlopen(req, timeout=timeout) as resp:
+            data = json.loads(resp.read().decode("utf-8", errors="ignore"))
+            return True, data if isinstance(data, dict) else {}, ""
+    except HTTPError as exc:
+        return False, {}, f"HTTP {exc.code}"
+    except (URLError, TimeoutError, OSError) as exc:
+        return False, {}, str(exc)
+
+
+@router.get("/providers/check", summary="외부 영화·영상 API 실제 연결 진단")
+def check_providers():
+    """검토 도구(test-tool.js)에서 TMDB·OMDb·YouTube 연결 상태를 진단할 때 호출합니다."""
+    results: List[Dict[str, Any]] = []
+
+    if not TMDB_API_KEY:
+        results.append({"provider": "TMDB", "status": "미등록", "poster_available": False, "detail": "API 키 없음"})
+    else:
+        url = "https://api.themoviedb.org/3/configuration?" + urlencode({"api_key": TMDB_API_KEY})
+        ok, data, err = _probe_json(url)
+        results.append({
+            "provider": "TMDB",
+            "status": "연결 정상" if ok and "images" in data else "인증·연결 오류",
+            "poster_available": bool(ok and "images" in data),
+            "detail": "" if ok else err,
+        })
+
+    if not OMDB_API_KEY:
+        results.append({"provider": "OMDb", "status": "미등록", "poster_available": False, "detail": "API 키 없음"})
+    else:
+        url = "https://www.omdbapi.com/?" + urlencode({"apikey": OMDB_API_KEY, "t": "Inception", "y": "2010"})
+        ok, data, err = _probe_json(url)
+        valid = bool(ok and str(data.get("Response", "")).lower() == "true")
+        poster = str(data.get("Poster") or "").strip()
+        results.append({
+            "provider": "OMDb",
+            "status": "연결 정상" if valid else "인증·연결 오류",
+            "poster_available": bool(valid and poster.startswith("http") and poster.upper() != "N/A"),
+            "detail": "" if valid else (str(data.get("Error") or err or "응답 오류")),
+        })
+
+    if not YOUTUBE_API_KEY:
+        results.append({"provider": "YouTube", "status": "미등록", "poster_available": False, "detail": "API 키 없음"})
+    else:
+        url = "https://www.googleapis.com/youtube/v3/search?" + urlencode({
+            "key": YOUTUBE_API_KEY,
+            "part": "snippet",
+            "q": "Inception trailer",
+            "type": "video",
+            "maxResults": "1",
+        })
+        ok, data, err = _probe_json(url)
+        valid = bool(ok and "items" in data)
+        results.append({
+            "provider": "YouTube",
+            "status": "연결 정상" if valid else "인증·연결 오류",
+            "poster_available": False,
+            "detail": "" if valid else err,
+        })
+
+    return {"providers": results}
