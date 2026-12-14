@@ -735,12 +735,86 @@
       dateEl: inputs[4] || null,
       countriesEl: inputs[5] || null,
       gradeEl: inputs[6] || null,
+      posterEl: form.querySelector('input[type="file"]') || inputs[7] || null,
     };
   }
 
   function showAdminMsg(msg) {
     if (typeof window.toast === 'function') window.toast(msg);
     else alert(msg);
+  }
+
+  function readFileAsDataUrl(file) {
+    return new Promise((resolve, reject) => {
+      if (!file) {
+        resolve('');
+        return;
+      }
+      if (!String(file.type || '').startsWith('image/')) {
+        reject(new Error('이미지 파일(JPG, PNG, WEBP, GIF)만 업로드할 수 있습니다.'));
+        return;
+      }
+      if (file.size > 5 * 1024 * 1024) {
+        reject(new Error('이미지 크기는 5MB 이하여야 합니다.'));
+        return;
+      }
+      const reader = new FileReader();
+      reader.onload = () => resolve(String(reader.result || ''));
+      reader.onerror = () => reject(new Error('파일을 읽지 못했습니다.'));
+      reader.readAsDataURL(file);
+    });
+  }
+
+  async function uploadPosterImage(movieId, file) {
+    const dataUrl = await readFileAsDataUrl(file);
+    if (!dataUrl) return null;
+    const res = await apiJson('/api/images/upload', {
+      method: 'POST',
+      body: JSON.stringify({
+        purpose: 'poster',
+        movie_id: Number(movieId),
+        filename: file.name || 'poster.jpg',
+        data_url: dataUrl,
+      }),
+    });
+    if (!res.ok) {
+      throw new Error(res.data?.detail || '포스터 이미지 업로드에 실패했습니다.');
+    }
+    return res.data?.url || '';
+  }
+
+  function attachPosterPreview(fileInput, initialUrl = '') {
+    if (!fileInput || !fileInput.parentElement) return () => {};
+    let wrap = fileInput.parentElement.querySelector('[data-poster-preview]');
+    if (!wrap) {
+      wrap = document.createElement('div');
+      wrap.setAttribute('data-poster-preview', '1');
+      wrap.style.marginTop = '8px';
+      fileInput.parentElement.appendChild(wrap);
+    }
+    const setPreview = (src, label = '') => {
+      wrap.innerHTML = '';
+      if (!src) return;
+      const img = document.createElement('img');
+      img.src = src;
+      img.alt = label || '포스터 미리보기';
+      img.style.maxHeight = '120px';
+      img.style.borderRadius = '6px';
+      img.style.display = 'block';
+      wrap.appendChild(img);
+    };
+    if (initialUrl) setPreview(initialUrl, '현재 포스터');
+    fileInput.addEventListener('change', () => {
+      const file = fileInput.files && fileInput.files[0];
+      if (!file) return;
+      readFileAsDataUrl(file)
+        .then((url) => setPreview(url, '선택한 포스터'))
+        .catch((err) => {
+          showAdminMsg(err.message || '이미지 파일을 확인해 주세요.');
+          fileInput.value = '';
+        });
+    });
+    return setPreview;
   }
 
   // 5) 영화 추가 팝업 (admin-movie-add.html)
@@ -752,6 +826,7 @@
 
     const f = readMovieModalFields(form);
     const submitBtn = form.querySelector('button.btn:not(.danger):not(.secondary)');
+    attachPosterPreview(f.posterEl);
 
     form.addEventListener('submit', async (e) => {
       e.preventDefault();
@@ -791,6 +866,16 @@
             submitBtn.textContent = '추가';
           }
           return;
+        }
+        const posterFile = f.posterEl?.files && f.posterEl.files[0];
+        if (posterFile) {
+          try {
+            await uploadPosterImage(data.movie_id, posterFile);
+          } catch (upErr) {
+            showAdminMsg(`영화는 등록되었으나 포스터 업로드에 실패했습니다: ${upErr.message}`);
+            location.href = 'admin-movies.html';
+            return;
+          }
         }
         showAdminMsg(`영화가 등록되었습니다. (번호: ${data.movie_id})`);
         location.href = 'admin-movies.html';
@@ -842,10 +927,19 @@
       if (f.yearEl) f.yearEl.value = data.year || '';
       if (f.dateEl) f.dateEl.value = data.release_date || '';
       if (f.countriesEl) f.countriesEl.value = Array.isArray(data.countries) ? data.countries.join('/') : '';
-      if (f.gradeEl) f.gradeEl.value = data.grade || '';
+      if (f.gradeEl) f.gradeEl.value = (data.grade && data.grade !== 'UNKNOWN') ? data.grade : '';
     } catch {
       showAdminMsg('영화 정보 조회 중 오류가 발생했습니다.');
     }
+
+    const setPosterPreview = attachPosterPreview(f.posterEl);
+    apiJson(`/api/catalog/artwork?movie_id=${encodeURIComponent(movieId)}`, { method: 'GET' })
+      .then((artRes) => {
+        if (artRes.ok && artRes.data && artRes.data.poster_url) {
+          setPosterPreview(artRes.data.poster_url, '현재 포스터');
+        }
+      })
+      .catch(() => {});
 
     form.addEventListener('submit', async (e) => {
       e.preventDefault();
@@ -885,6 +979,16 @@
             submitBtn.textContent = '수정';
           }
           return;
+        }
+        const posterFile = f.posterEl?.files && f.posterEl.files[0];
+        if (posterFile) {
+          try {
+            await uploadPosterImage(movieId, posterFile);
+          } catch (upErr) {
+            showAdminMsg(`영화 정보는 수정되었으나 포스터 업로드에 실패했습니다: ${upErr.message}`);
+            location.href = 'admin-movies.html';
+            return;
+          }
         }
         showAdminMsg('영화 정보가 수정되었습니다.');
         location.href = 'admin-movies.html';

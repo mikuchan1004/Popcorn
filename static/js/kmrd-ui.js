@@ -286,8 +286,40 @@ function installKMRD() {
             return;
         }
         if (s === 'admin-movies') {
-            setBody(`<div class="spread">${title('영화 DB 관리')}<a class="btn" href="${esc(url('admin-movie-add'))}">＋ 영화 추가</a></div><form class="row" id="kadmin-search"><input placeholder="영화 제목 검색" style="max-width:320px" value="${esc(searchQuery)}"><button class="btn secondary">검색</button></form>${devNote('읽기 전용 영화 조회 · 등록/수정은 팀 DB 연동 후 이용', '')}${table(['번호', '영화제목(한국어)', '영화제목(원제)', '장르', '제작년도', '제작국가', '상영일', '상영 등급', '관리'], d.items.map(m => [esc(m.kmrd_movie_id), esc(m.title), esc(m.original_title || '미확인'), esc(m.genres?.join('/') || '미확인'), esc(m.year || '미확인'), esc(m.countries?.join('/') || '미확인'), esc(m.release_date || '미확인'), esc(m.grade || '미확인'),`<div class="row"><a class="btn secondary small" href="${esc(movieUrl(m))}">상세보기</a><a class="btn small" href="${esc(url('admin-movie-edit', { movie_id: m.kmrd_movie_id }))}">수정</a></div>`]))}${paging(d)}`);
+            const cleanGrade = g => (!g || g === 'UNKNOWN') ? '미확인' : g;
+            setBody(`<div class="spread">${title('영화 DB 관리')}<a class="btn" href="${esc(url('admin-movie-add'))}">＋ 영화 추가</a></div><form class="row" id="kadmin-search"><input placeholder="영화 제목 검색" style="max-width:320px" value="${esc(searchQuery)}"><button class="btn secondary">검색</button></form>${devNote('읽기 전용 영화 조회 · 등록/수정은 팀 DB 연동 후 이용', '')}${table(['번호', '영화제목(한국어)', '영화제목(원제)', '장르', '제작년도', '제작국가', '상영일', '상영 등급', '관리'], d.items.map(m => [esc(m.kmrd_movie_id), esc(m.title), esc(m.original_title || '미확인'), esc(m.genres?.join('/') || '미확인'), esc(m.year || '미확인'), esc(m.countries?.join('/') || '미확인'), `<span data-admin-rdate="${esc(m.kmrd_movie_id)}">${esc(m.release_date || '미확인')}</span>`, `<span data-admin-grade="${esc(m.kmrd_movie_id)}">${esc(cleanGrade(m.grade))}</span>`, `<div class="row"><a class="btn secondary small" href="${esc(movieUrl(m))}">상세보기</a><a class="btn small" href="${esc(url('admin-movie-edit', { movie_id: m.kmrd_movie_id }))}">수정</a></div>`]))}${paging(d)}`);
             $('#kadmin-search').onsubmit = e => { e.preventDefault(); searchQuery = e.target.querySelector('input').value; page = 1; load(); };
+            const token = generation;
+            d.items.forEach(m => {
+                const needDate = !m.release_date;
+                const needGrade = !m.grade || m.grade === 'UNKNOWN' || m.grade === 'NR';
+                if (!needDate && !needGrade)
+                    return;
+                const mid = String(m.kmrd_movie_id);
+                artPool(() => {
+                    if (token !== generation)
+                        return;
+                    let p = artwork.get(mid);
+                    if (!p) {
+                        p = apiGet('/api/catalog/artwork?' + new URLSearchParams({ movie_id: mid })).catch(() => ({}));
+                        artwork.set(mid, p);
+                    }
+                    return p.then(info => {
+                        if (token !== generation || !info)
+                            return;
+                        if (needDate && info.release_date) {
+                            const el = document.querySelector(`[data-admin-rdate="${CSS.escape(mid)}"]`);
+                            if (el)
+                                el.textContent = info.release_date;
+                        }
+                        if (needGrade && info.grade) {
+                            const el = document.querySelector(`[data-admin-grade="${CSS.escape(mid)}"]`);
+                            if (el)
+                                el.textContent = info.grade;
+                        }
+                    });
+                });
+            });
             return;
         }
         if (s === 'genre' || s === 'results' || s === 'person-results') {

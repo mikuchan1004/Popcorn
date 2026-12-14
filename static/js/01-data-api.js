@@ -46,7 +46,10 @@ const fallbackCache = new Map(), pendingFallback = new Map();
 let configuredProviders = {};
 // [JS 안내] 이미지 주소의 프로토콜·호스트·인증정보·포트 등을 검사하여 안전한 주소만 반환합니다. 미리보기판에는 로컬 이미지 예외가 있습니다.
 function safePoster(value) { try {
-    const u = new URL(value);
+    const text = String(value || '').trim();
+    if (text.startsWith('/assets/uploads/') && !text.includes('..'))
+        return text;
+    const u = new URL(text);
     return u.protocol === 'https:' && posterHosts.has(u.hostname) && !u.username && !u.password && (!u.port || u.port === '443') ? u.href : '';
 }
 catch {

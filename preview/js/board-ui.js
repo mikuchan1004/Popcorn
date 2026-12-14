@@ -239,6 +239,20 @@
     if (contentEl) {
       contentEl.style.whiteSpace = 'pre-wrap';
       contentEl.textContent = post.content || '';
+      const imgPath = String(post.image_path || '').trim();
+      if (imgPath.startsWith('/assets/uploads/') && !imgPath.includes('..')) {
+        const imgWrap = document.createElement('div');
+        imgWrap.style.marginTop = '16px';
+        const img = document.createElement('img');
+        img.src = imgPath;
+        img.alt = '게시글 첨부 이미지';
+        img.style.maxWidth = '100%';
+        img.style.maxHeight = '480px';
+        img.style.borderRadius = '8px';
+        img.style.display = 'block';
+        imgWrap.appendChild(img);
+        contentEl.appendChild(imgWrap);
+      }
     }
 
     // 작성자 본인일 때만 수정·삭제 버튼 표시
@@ -299,6 +313,80 @@
       : escHtml(msg);
   }
 
+  function readImageAsDataUrl(file) {
+    return new Promise((resolve, reject) => {
+      if (!file) {
+        resolve('');
+        return;
+      }
+      if (!String(file.type || '').startsWith('image/')) {
+        reject(new Error('이미지 파일(JPG, PNG, WEBP, GIF)만 첨부할 수 있습니다.'));
+        return;
+      }
+      if (file.size > 5 * 1024 * 1024) {
+        reject(new Error('첨부 이미지 크기는 5MB 이하여야 합니다.'));
+        return;
+      }
+      const reader = new FileReader();
+      reader.onload = () => resolve(String(reader.result || ''));
+      reader.onerror = () => reject(new Error('이미지 파일을 읽지 못했습니다.'));
+      reader.readAsDataURL(file);
+    });
+  }
+
+  async function uploadBoardImage(file) {
+    const dataUrl = await readImageAsDataUrl(file);
+    if (!dataUrl) return '';
+    const res = await apiJson('/api/images/upload', {
+      method: 'POST',
+      body: JSON.stringify({
+        purpose: 'post',
+        filename: file.name || 'attachment.jpg',
+        data_url: dataUrl,
+      }),
+    });
+    if (!res.ok) {
+      throw new Error(res.data?.detail || '이미지 업로드에 실패했습니다.');
+    }
+    return res.data?.url || '';
+  }
+
+  function attachBoardImagePreview(fileInput, initialUrl = '') {
+    if (!fileInput || !fileInput.parentElement) return () => {};
+    let wrap = fileInput.parentElement.querySelector('[data-board-preview]');
+    if (!wrap) {
+      wrap = document.createElement('div');
+      wrap.setAttribute('data-board-preview', '1');
+      wrap.style.marginTop = '8px';
+      fileInput.parentElement.appendChild(wrap);
+    }
+    const setPreview = (src) => {
+      wrap.innerHTML = '';
+      if (!src) return;
+      const img = document.createElement('img');
+      img.src = src;
+      img.alt = '첨부 이미지 미리보기';
+      img.style.maxHeight = '160px';
+      img.style.borderRadius = '6px';
+      img.style.display = 'block';
+      wrap.appendChild(img);
+    };
+    if (initialUrl && initialUrl.startsWith('/assets/uploads/') && !initialUrl.includes('..')) {
+      setPreview(initialUrl);
+    }
+    fileInput.addEventListener('change', () => {
+      const file = fileInput.files && fileInput.files[0];
+      if (!file) return;
+      readImageAsDataUrl(file)
+        .then((url) => setPreview(url))
+        .catch((err) => {
+          notify(err.message || '이미지 파일을 확인해 주세요.');
+          fileInput.value = '';
+        });
+    });
+    return setPreview;
+  }
+
   // 3) 게시글 작성 (post-new.html)
   async function initPostNew() {
     const form = document.querySelector('main section.panel form.form');
@@ -309,12 +397,15 @@
 
     const titleInput = form.querySelector('input[type="text"]');
     const contentInput = form.querySelector('textarea');
+    const fileInput = form.querySelector('input[type="file"]');
     const submitBtn = form.querySelector('button.btn');
+    attachBoardImagePreview(fileInput);
 
     const meRes = await apiJson('/api/mypage/profile', { method: 'GET' });
     if (meRes.status === 401) {
       if (titleInput) titleInput.disabled = true;
       if (contentInput) contentInput.disabled = true;
+      if (fileInput) fileInput.disabled = true;
       if (submitBtn) submitBtn.disabled = true;
       showFormNotice(form, '게시글을 작성하려면 먼저 로그인해 주세요.', true);
       return;
@@ -342,9 +433,15 @@
       showFormNotice(form, '게시글을 등록하는 중입니다...');
 
       try {
+        let imagePath = null;
+        const selectedFile = fileInput && fileInput.files ? fileInput.files[0] : null;
+        if (selectedFile) {
+          showFormNotice(form, '첨부 이미지를 업로드하는 중입니다...');
+          imagePath = await uploadBoardImage(selectedFile);
+        }
         const res = await apiJson('/api/board/posts', {
           method: 'POST',
-          body: JSON.stringify({ title, content }),
+          body: JSON.stringify({ title, content, image_path: imagePath }),
         });
         if (res.status === 401) {
           showFormNotice(form, '로그인 세션이 만료되었습니다. 다시 로그인해 주세요.', true);
@@ -377,6 +474,7 @@
 
     const titleInput = form.querySelector('input[type="text"]');
     const contentInput = form.querySelector('textarea');
+    const fileInput = form.querySelector('input[type="file"]');
     const submitBtn = form.querySelector('button.btn');
     const cancelLink = form.querySelector('a[data-nav="board"]');
 
@@ -422,6 +520,8 @@
 
     if (titleInput) titleInput.value = post.title || '';
     if (contentInput) contentInput.value = post.content || '';
+    const existingImagePath = String(post.image_path || '').trim() || null;
+    attachBoardImagePreview(fileInput, existingImagePath || '');
 
     form.addEventListener('submit', async (e) => {
       e.preventDefault();
@@ -445,9 +545,15 @@
       showFormNotice(form, '게시글을 수정하는 중입니다...');
 
       try {
+        let imagePath = existingImagePath;
+        const selectedFile = fileInput && fileInput.files ? fileInput.files[0] : null;
+        if (selectedFile) {
+          showFormNotice(form, '첨부 이미지를 업로드하는 중입니다...');
+          imagePath = await uploadBoardImage(selectedFile);
+        }
         const res = await apiJson(`/api/board/posts/${postId}`, {
           method: 'PUT',
-          body: JSON.stringify({ title, content }),
+          body: JSON.stringify({ title, content, image_path: imagePath }),
         });
         if (!res.ok) {
           showFormNotice(form, res.data.detail || '게시글 수정에 실패했습니다.');

@@ -8,13 +8,14 @@
 import json
 import re
 import time
+from pathlib import Path
 from typing import Any, Dict, List, Optional
 from urllib.parse import urlencode
 from urllib.request import Request as UrlRequest, urlopen
 
 from fastapi import APIRouter, HTTPException, Query
 
-from backend.config import OMDB_API_KEY, TMDB_API_KEY, YOUTUBE_API_KEY
+from backend.config import BASE_DIR, OMDB_API_KEY, TMDB_API_KEY, YOUTUBE_API_KEY
 from backend.db import query_all, query_one
 from backend.routers.common import not_ready
 
@@ -279,6 +280,7 @@ def search_movies(
             m.title,
             m.title_eng,
             m.year,
+            m.release_date,
             m.grade
         FROM movies m
         {where_sql}
@@ -627,6 +629,7 @@ def get_movie_detail(movie_id: str) -> Optional[Dict[str, Any]]:
             title,
             title_eng,
             year,
+            release_date,
             grade
         from movies
         where movie_id = %s
@@ -702,6 +705,7 @@ def get_movie_detail(movie_id: str) -> Optional[Dict[str, Any]]:
         "title" : row.get('title') or " ",
         "original_title" : row.get('title_eng') or "",
         "year" : str(row['year']) if row.get('year') is not None else "",
+        "release_date" : row["release_date"].isoformat() if hasattr(row.get("release_date"), "isoformat") else str(row.get("release_date") or ""),
         "grade" : row.get('grade') or "",
         "overview" : "",
         "genres" : genres,
@@ -740,6 +744,11 @@ def catalog_movie(
         movie["poster_source"] = art.get("poster_source", "")
         if not movie.get("overview") and art.get("overview"):
             movie["overview"] = art.get("overview", "")
+        if not movie.get("release_date") and art.get("release_date"):
+            movie["release_date"] = art.get("release_date", "")
+        current_grade = str(movie.get("grade") or "").strip().upper()
+        if (not current_grade or current_grade in ("UNKNOWN", "NR", "미확인")) and art.get("grade"):
+            movie["grade"] = art.get("grade", "")
     except Exception:
         pass
 
@@ -897,27 +906,95 @@ def _score_tmdb_candidate(
 def _fetch_tmdb_movie_detail_ko(tmdb_id: int) -> Dict[str, Any]:
     if not TMDB_API_KEY or tmdb_id < 1:
         return {}
-    params = {"api_key": TMDB_API_KEY, "language": "ko-KR"}
+    params = {
+        "api_key": TMDB_API_KEY,
+        "language": "ko-KR",
+        "append_to_response": "release_dates",
+    }
     return _fetch_external_json(
         f"https://api.themoviedb.org/3/movie/{tmdb_id}?" + urlencode(params)
     ) or {}
 
 
-def _search_tmdb_movie_artwork(
+def _map_tmdb_certification_to_kr(cert: str, country_code: str) -> str:
+    raw = str(cert or "").strip()
+    if not raw:
+        return ""
+    upper = raw.upper()
+    if country_code == "KR":
+        if upper in ("ALL", "전체", "전체 관람가", "전체관람가"):
+            return "전체 관람가"
+        if upper in ("12", "12세", "12세 관람가", "12세 이상 관람가"):
+            return "12세 관람가"
+        if upper in ("15", "15세", "15세 관람가", "15세 이상 관람가"):
+            return "15세 관람가"
+        if upper in ("18", "19", "청소년 관람불가", "청소년관람불가", "청불", "제한상영가"):
+            return "청소년 관람불가"
+        return raw
+    if country_code == "US":
+        if upper == "G":
+            return "전체 관람가"
+        if upper in ("PG", "PG-13"):
+            return "12세 관람가"
+        if upper in ("R", "NC-17"):
+            return "청소년 관람불가"
+    return ""
+
+
+def _extract_kr_release_and_grade(detail: Dict[str, Any]) -> tuple[str, str]:
+    release_date = ""
+    grade = ""
+    blocks = (detail.get("release_dates") or {}).get("results") or []
+
+    def _pick_from_country(iso: str) -> tuple[str, str]:
+        for entry in blocks:
+            if str(entry.get("iso_3166_1") or "").upper() != iso:
+                continue
+            items = entry.get("release_dates") or []
+            # 극장 개봉(type=3) 우선 정렬
+            ordered = sorted(items, key=lambda x: 0 if x.get("type") == 3 else 1)
+            picked_date = ""
+            picked_grade = ""
+            for item in ordered:
+                rdate = str(item.get("release_date") or "").strip()[:10]
+                if not picked_date and re.fullmatch(r"\d{4}-\d{2}-\d{2}", rdate):
+                    picked_date = rdate
+                if not picked_grade:
+                    mapped = _map_tmdb_certification_to_kr(str(item.get("certification") or ""), iso)
+                    if mapped:
+                        picked_grade = mapped
+                if picked_date and picked_grade:
+                    break
+            return picked_date, picked_grade
+        return "", ""
+
+    kr_date, kr_grade = _pick_from_country("KR")
+    release_date = kr_date or str(detail.get("release_date") or "").strip()[:10]
+    if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", release_date):
+        release_date = ""
+
+    grade = kr_grade
+    if not grade:
+        _, us_grade = _pick_from_country("US")
+        grade = us_grade
+
+    return release_date, grade
+
+
+def _find_best_tmdb_movie(
     title: str,
     original_title: str,
     year: str,
     countries: Optional[List[str]] = None,
-) -> Dict[str, str]:
-    empty = {"poster_url": "", "backdrop_url": "", "poster_source": "", "overview": ""}
+) -> tuple[Optional[Dict[str, Any]], str]:
     if not TMDB_API_KEY:
-        return empty
+        return None, ""
 
     ko_variants = _expand_title_variants(title)
     en_variants = _expand_title_variants(original_title)
     target_titles = list(dict.fromkeys(ko_variants + en_variants))
     if not target_titles:
-        return empty
+        return None, ""
 
     target_year = int(year) if year.isdigit() else None
     country_text = " ".join(countries or [])
@@ -936,7 +1013,6 @@ def _search_tmdb_movie_artwork(
         for q in ko_variants:
             queries.append((q, "ko-KR"))
 
-    # 중복 쿼리 제거
     seen_q = set()
     unique_queries: List[tuple[str, str]] = []
     for q, lang in queries:
@@ -965,7 +1041,6 @@ def _search_tmdb_movie_artwork(
         )
         results = (data or {}).get("results") or []
 
-        # 연도 조건으로 못 찾았거나 고득점 후보가 없으면 연도 조건 없이 재조회
         if target_year is not None and not results:
             params.pop("year", None)
             data = _fetch_external_json(
@@ -981,23 +1056,58 @@ def _search_tmdb_movie_artwork(
                 best_item = item
                 best_lang = lang
 
-        # 제목·연도가 정확히 맞고 포스터가 있으면 즉시 확정
         if best_item and best_score >= 95.0 and best_item.get("poster_path"):
             break
 
     if best_item is None:
-        return empty
+        return None, ""
     if target_year is not None and best_score < 55.0:
-        return empty
+        return None, ""
     if target_year is None and best_title_score < 50.0:
+        return None, ""
+    return best_item, best_lang
+
+
+def _find_uploaded_movie_poster(movie_id: int) -> str:
+    posters_dir = Path(BASE_DIR) / "static" / "uploads" / "posters"
+    if not posters_dir.is_dir():
+        return ""
+    for ext in ("jpg", "jpeg", "png", "webp", "gif"):
+        candidate = posters_dir / f"movie_{movie_id}.{ext}"
+        if candidate.is_file():
+            return f"/assets/uploads/posters/{candidate.name}"
+    return ""
+
+
+def _search_tmdb_movie_artwork(
+    title: str,
+    original_title: str,
+    year: str,
+    countries: Optional[List[str]] = None,
+) -> Dict[str, Any]:
+    empty: Dict[str, Any] = {
+        "tmdb_id": None,
+        "poster_url": "",
+        "backdrop_url": "",
+        "poster_source": "",
+        "overview": "",
+        "release_date": "",
+        "grade": "",
+    }
+    best_item, _ = _find_best_tmdb_movie(title, original_title, year, countries=countries)
+    if best_item is None:
         return empty
 
     poster_path = best_item.get("poster_path") or ""
     backdrop_path = best_item.get("backdrop_path") or ""
     overview = str(best_item.get("overview") or "").strip()
+    release_date = str(best_item.get("release_date") or "").strip()[:10]
+    if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", release_date):
+        release_date = ""
+    grade = ""
 
     tmdb_id = best_item.get("id")
-    if isinstance(tmdb_id, int) and tmdb_id > 0 and (best_lang != "ko-KR" or not overview or not poster_path):
+    if isinstance(tmdb_id, int) and tmdb_id > 0:
         ko_detail = _fetch_tmdb_movie_detail_ko(tmdb_id)
         ko_overview = str(ko_detail.get("overview") or "").strip()
         if ko_overview:
@@ -1006,12 +1116,20 @@ def _search_tmdb_movie_artwork(
             poster_path = ko_detail["poster_path"]
         if not backdrop_path and ko_detail.get("backdrop_path"):
             backdrop_path = ko_detail["backdrop_path"]
+        kr_rdate, kr_grade = _extract_kr_release_and_grade(ko_detail)
+        if kr_rdate:
+            release_date = kr_rdate
+        if kr_grade:
+            grade = kr_grade
 
     return {
+        "tmdb_id": tmdb_id if isinstance(tmdb_id, int) else None,
         "poster_url": f"https://image.tmdb.org/t/p/w500{poster_path}" if poster_path else "",
         "backdrop_url": f"https://image.tmdb.org/t/p/w1280{backdrop_path}" if backdrop_path else "",
         "poster_source": "TMDB" if poster_path else "",
         "overview": overview,
+        "release_date": release_date,
+        "grade": grade,
     }
 
 
@@ -1101,14 +1219,23 @@ def get_movie_artwork(movie_id: str) -> Optional[Dict[str, Any]]:
         if not art["overview"] and omdb_info["overview"]:
             art["overview"] = omdb_info["overview"]
 
+    uploaded_poster = _find_uploaded_movie_poster(numeric_id)
+    if uploaded_poster:
+        art["poster_url"] = uploaded_poster
+        art["poster_source"] = "UPLOAD"
+
     result = {
         "movie_id": cache_key,
+        "tmdb_id": art.get("tmdb_id"),
         "poster_url": art["poster_url"],
         "backdrop_url": art["backdrop_url"],
         "poster_source": art["poster_source"],
         "overview": art["overview"],
+        "release_date": art.get("release_date", ""),
+        "grade": art.get("grade", ""),
     }
-    ttl = ARTWORK_CACHE_TTL_SECONDS if (result["poster_url"] or result["overview"]) else ARTWORK_MISS_CACHE_TTL_SECONDS
+    has_data = bool(result["poster_url"] or result["overview"] or result["release_date"] or result["grade"])
+    ttl = ARTWORK_CACHE_TTL_SECONDS if has_data else ARTWORK_MISS_CACHE_TTL_SECONDS
     _artwork_cache[cache_key] = {
         "expires_at": now + ttl,
         "data": result,
@@ -1558,6 +1685,7 @@ def catalog_person_roles(
 # 영화 예고편 후보 조회 (STEP 15-05: TMDB + YouTube 연동)
 # ==================================================
 TRAILER_CACHE_TTL_SECONDS = 3600
+TRAILER_MISS_CACHE_TTL_SECONDS = 60
 _trailer_cache: Dict[str, Dict[str, Any]] = {}
 
 
@@ -1567,44 +1695,21 @@ def _is_valid_youtube_id(video_id: str) -> bool:
     return all(ch.isalnum() or ch in ("_", "-") for ch in video_id)
 
 
-def _search_tmdb_movie_trailers(title: str, original_title: str, year: str) -> List[Dict[str, str]]:
+def _search_tmdb_movie_trailers(
+    title: str,
+    original_title: str,
+    year: str,
+    countries: Optional[List[str]] = None,
+) -> List[Dict[str, str]]:
     if not TMDB_API_KEY:
         return []
 
-    tmdb_id = None
-    queries: List[tuple[str, str]] = []
-    if original_title:
-        queries.append((original_title, "en-US"))
-    if title and title != original_title:
-        queries.append((title, "ko-KR"))
-
-    for query_text, lang in queries:
-        params = {
-            "api_key": TMDB_API_KEY,
-            "query": query_text,
-            "language": lang,
-            "include_adult": "false",
-        }
-        if year.isdigit():
-            params["year"] = year
-        data = _fetch_external_json(
-            "https://api.themoviedb.org/3/search/movie?" + urlencode(params)
-        )
-        results = (data or {}).get("results") or []
-        if not results and "year" in params:
-            params.pop("year", None)
-            data = _fetch_external_json(
-                "https://api.themoviedb.org/3/search/movie?" + urlencode(params)
-            )
-            results = (data or {}).get("results") or []
-        if results and results[0].get("id"):
-            tmdb_id = results[0]["id"]
-            break
-
-    if not tmdb_id:
+    best_item, _ = _find_best_tmdb_movie(title, original_title, year, countries=countries)
+    tmdb_id = best_item.get("id") if best_item else None
+    if not isinstance(tmdb_id, int) or tmdb_id < 1:
         return []
 
-    items: List[Dict[str, str]] = []
+    items: List[Dict[str, Any]] = []
     seen: set[str] = set()
     for lang_code, short_lang in (("ko-KR", "ko"), ("en-US", "en")):
         vdata = _fetch_external_json(
@@ -1626,19 +1731,40 @@ def _search_tmdb_movie_trailers(title: str, original_title: str, year: str) -> L
                 "title": str(v.get("name") or f"{title or original_title} 예고편"),
                 "type": vtype,
                 "language": short_lang,
+                "_official": bool(v.get("official")),
             })
 
+    items.sort(
+        key=lambda x: (
+            0 if x["type"] == "Trailer" else 1,
+            0 if x["_official"] else 1,
+            0 if x["language"] == "ko" else 1,
+        )
+    )
+    for item in items:
+        item.pop("_official", None)
     return items
 
 
-def _search_youtube_trailers(title: str, original_title: str, year: str) -> List[Dict[str, str]]:
+def _search_youtube_trailers(
+    title: str,
+    original_title: str,
+    year: str,
+    countries: Optional[List[str]] = None,
+) -> List[Dict[str, str]]:
     if not YOUTUBE_API_KEY:
         return []
 
-    base_title = original_title or title
+    country_text = " ".join(countries or [])
+    is_korean_movie = any(k in country_text for k in ("한국", "대한민국", "Korea"))
+    ko_variants = _expand_title_variants(title)
+    en_variants = _expand_title_variants(original_title)
+    base_title = (ko_variants[0] if is_korean_movie and ko_variants else (en_variants[0] if en_variants else (ko_variants[0] if ko_variants else "")))
     if not base_title:
         return []
-    q = f"{base_title} {year} official trailer".strip() if year.isdigit() else f"{base_title} official trailer"
+
+    suffix = "공식 예고편" if is_korean_movie else "official trailer"
+    q = f"{base_title} {year} {suffix}".strip() if year.isdigit() else f"{base_title} {suffix}"
 
     params = {
         "key": YOUTUBE_API_KEY,
@@ -1651,6 +1777,13 @@ def _search_youtube_trailers(title: str, original_title: str, year: str) -> List
     data = _fetch_external_json(
         "https://www.googleapis.com/youtube/v3/search?" + urlencode(params)
     )
+
+    title_keys = [
+        _normalize_title_for_match(t)
+        for t in (ko_variants + en_variants)
+        if len(_normalize_title_for_match(t)) >= 2
+    ]
+
     items: List[Dict[str, str]] = []
     seen: set[str] = set()
     for entry in (data or {}).get("items") or []:
@@ -1658,12 +1791,16 @@ def _search_youtube_trailers(title: str, original_title: str, year: str) -> List
         if not _is_valid_youtube_id(vid) or vid in seen:
             continue
         snippet = entry.get("snippet") or {}
+        vid_title = str(snippet.get("title") or "")
+        vid_norm = _normalize_title_for_match(vid_title)
+        if title_keys and not any(k in vid_norm for k in title_keys):
+            continue
         seen.add(vid)
         items.append({
             "youtube_id": vid,
-            "title": str(snippet.get("title") or f"{title or original_title} 예고편"),
+            "title": vid_title or f"{title or original_title} 예고편",
             "type": "Trailer",
-            "language": "en" if original_title else "ko",
+            "language": "ko" if is_korean_movie else ("en" if original_title else "ko"),
         })
     return items
 
@@ -1690,16 +1827,20 @@ def get_movie_trailers(movie_id: str, failed_ids: Optional[set[str]] = None) -> 
         if row is None:
             return None
 
+        _, countries_map = _fetch_movie_meta([numeric_id])
+        countries = countries_map.get(numeric_id, [])
+
         title = _clean_media_title(row.get("title"))
         original_title = _clean_media_title(row.get("title_eng"))
         year = str(row["year"]) if row.get("year") is not None else ""
 
-        all_trailers = _search_tmdb_movie_trailers(title, original_title, year)
+        all_trailers = _search_tmdb_movie_trailers(title, original_title, year, countries=countries)
         if not all_trailers:
-            all_trailers = _search_youtube_trailers(title, original_title, year)
+            all_trailers = _search_youtube_trailers(title, original_title, year, countries=countries)
 
+        ttl = TRAILER_CACHE_TTL_SECONDS if all_trailers else TRAILER_MISS_CACHE_TTL_SECONDS
         _trailer_cache[cache_key] = {
-            "expires_at": now + TRAILER_CACHE_TTL_SECONDS,
+            "expires_at": now + ttl,
             "trailers": all_trailers,
         }
 
