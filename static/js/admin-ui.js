@@ -52,7 +52,7 @@
     }
   }
 
-  if (!['admin', 'admin-users', 'admin-inquiries', 'admin-notices'].includes(pageName)) {
+  if (!['admin', 'admin-users', 'admin-inquiries', 'admin-notices', 'admin-movie-add', 'admin-movie-edit'].includes(pageName)) {
     if (document.readyState === 'loading') {
       document.addEventListener('DOMContentLoaded', injectAdminShortcutIfAdmin);
     } else {
@@ -725,6 +725,210 @@
     loadAdminNotices();
   }
 
+  function readMovieModalFields(form) {
+    const inputs = Array.from(form.querySelectorAll('input'));
+    return {
+      titleEl: inputs[0] || null,
+      origEl: inputs[1] || null,
+      genresEl: inputs[2] || null,
+      yearEl: inputs[3] || null,
+      dateEl: inputs[4] || null,
+      countriesEl: inputs[5] || null,
+      gradeEl: inputs[6] || null,
+    };
+  }
+
+  function showAdminMsg(msg) {
+    if (typeof window.toast === 'function') window.toast(msg);
+    else alert(msg);
+  }
+
+  // 5) 영화 추가 팝업 (admin-movie-add.html)
+  function initAdminMovieAddModal() {
+    const form = document.querySelector('.overlay .modal form');
+    if (!form) return;
+    form.setAttribute('data-backend-owned', '1');
+    form.removeAttribute('data-form');
+
+    const f = readMovieModalFields(form);
+    const submitBtn = form.querySelector('button.btn:not(.danger):not(.secondary)');
+
+    form.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      e.stopImmediatePropagation();
+
+      const title = (f.titleEl?.value || '').trim();
+      if (!title) {
+        showAdminMsg('영화 제목(한국)을 입력해 주세요.');
+        f.titleEl?.focus();
+        return;
+      }
+
+      if (submitBtn) {
+        submitBtn.disabled = true;
+        submitBtn.textContent = '추가 중...';
+      }
+      try {
+        const res = await fetch('/api/admin/movies', {
+          method: 'POST',
+          credentials: 'same-origin',
+          headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+          body: JSON.stringify({
+            title,
+            original_title: (f.origEl?.value || '').trim(),
+            genres: (f.genresEl?.value || '').trim(),
+            year: (f.yearEl?.value || '').trim(),
+            release_date: (f.dateEl?.value || '').trim(),
+            countries: (f.countriesEl?.value || '').trim(),
+            grade: (f.gradeEl?.value || '').trim(),
+          }),
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) {
+          showAdminMsg(data.detail || '영화 등록에 실패했습니다.');
+          if (submitBtn) {
+            submitBtn.disabled = false;
+            submitBtn.textContent = '추가';
+          }
+          return;
+        }
+        showAdminMsg(`영화가 등록되었습니다. (번호: ${data.movie_id})`);
+        location.href = 'admin-movies.html';
+      } catch {
+        showAdminMsg('서버 통신 중 오류가 발생했습니다.');
+        if (submitBtn) {
+          submitBtn.disabled = false;
+          submitBtn.textContent = '추가';
+        }
+      }
+    });
+  }
+
+  // 6) 영화 수정·삭제 팝업 (admin-movie-edit.html)
+  async function initAdminMovieEditModal() {
+    const form = document.querySelector('.overlay .modal form');
+    if (!form) return;
+    form.setAttribute('data-backend-owned', '1');
+    form.removeAttribute('data-form');
+
+    const movieId = (new URLSearchParams(location.search).get('movie_id') || '').trim();
+    const f = readMovieModalFields(form);
+    const submitBtn = form.querySelector('button.btn:not(.danger):not(.secondary)');
+    const delBtn = form.querySelector('button.btn.danger');
+    if (delBtn) {
+      delBtn.setAttribute('data-backend-owned', '1');
+      delBtn.removeAttribute('data-action');
+    }
+
+    if (!movieId) {
+      showAdminMsg('영화 번호(movie_id)가 없습니다. 목록에서 수정 버튼을 눌러 진입해 주세요.');
+      return;
+    }
+
+    try {
+      const res = await fetch(`/api/admin/movies/${encodeURIComponent(movieId)}`, {
+        method: 'GET',
+        credentials: 'same-origin',
+        headers: { Accept: 'application/json' },
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        showAdminMsg(data.detail || '영화 정보를 불러오지 못했습니다.');
+        return;
+      }
+      if (f.titleEl) f.titleEl.value = data.title || '';
+      if (f.origEl) f.origEl.value = data.original_title || '';
+      if (f.genresEl) f.genresEl.value = Array.isArray(data.genres) ? data.genres.join('/') : '';
+      if (f.yearEl) f.yearEl.value = data.year || '';
+      if (f.countriesEl) f.countriesEl.value = Array.isArray(data.countries) ? data.countries.join('/') : '';
+      if (f.gradeEl) f.gradeEl.value = data.grade || '';
+    } catch {
+      showAdminMsg('영화 정보 조회 중 오류가 발생했습니다.');
+    }
+
+    form.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      e.stopImmediatePropagation();
+
+      const title = (f.titleEl?.value || '').trim();
+      if (!title) {
+        showAdminMsg('영화 제목(한국)을 입력해 주세요.');
+        f.titleEl?.focus();
+        return;
+      }
+
+      if (submitBtn) {
+        submitBtn.disabled = true;
+        submitBtn.textContent = '수정 중...';
+      }
+      try {
+        const res = await fetch(`/api/admin/movies/${encodeURIComponent(movieId)}`, {
+          method: 'PUT',
+          credentials: 'same-origin',
+          headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+          body: JSON.stringify({
+            title,
+            original_title: (f.origEl?.value || '').trim(),
+            genres: (f.genresEl?.value || '').trim(),
+            year: (f.yearEl?.value || '').trim(),
+            release_date: (f.dateEl?.value || '').trim(),
+            countries: (f.countriesEl?.value || '').trim(),
+            grade: (f.gradeEl?.value || '').trim(),
+          }),
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) {
+          showAdminMsg(data.detail || '영화 수정에 실패했습니다.');
+          if (submitBtn) {
+            submitBtn.disabled = false;
+            submitBtn.textContent = '수정';
+          }
+          return;
+        }
+        showAdminMsg('영화 정보가 수정되었습니다.');
+        location.href = 'admin-movies.html';
+      } catch {
+        showAdminMsg('서버 통신 중 오류가 발생했습니다.');
+        if (submitBtn) {
+          submitBtn.disabled = false;
+          submitBtn.textContent = '수정';
+        }
+      }
+    });
+
+    if (delBtn) {
+      delBtn.addEventListener('click', async (e) => {
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        if (!confirm(`영화 번호 #${movieId}을(를) 정말 삭제하시겠습니까?\n(삭제 후 복구할 수 없습니다.)`)) {
+          return;
+        }
+        delBtn.disabled = true;
+        delBtn.textContent = '삭제 중...';
+        try {
+          const res = await fetch(`/api/admin/movies/${encodeURIComponent(movieId)}`, {
+            method: 'DELETE',
+            credentials: 'same-origin',
+            headers: { Accept: 'application/json' },
+          });
+          const data = await res.json().catch(() => ({}));
+          if (!res.ok) {
+            showAdminMsg(data.detail || '영화 삭제에 실패했습니다.');
+            delBtn.disabled = false;
+            delBtn.textContent = '삭제';
+            return;
+          }
+          showAdminMsg('영화가 삭제되었습니다.');
+          location.href = 'admin-movies.html';
+        } catch {
+          showAdminMsg('서버 통신 중 오류가 발생했습니다.');
+          delBtn.disabled = false;
+          delBtn.textContent = '삭제';
+        }
+      });
+    }
+  }
+
   function start() {
     if (pageName === 'admin') {
       initAdminDashboard();
@@ -734,6 +938,10 @@
       initAdminInquiriesPage();
     } else if (pageName === 'admin-notices') {
       initAdminNoticesPage();
+    } else if (pageName === 'admin-movie-add') {
+      initAdminMovieAddModal();
+    } else if (pageName === 'admin-movie-edit') {
+      initAdminMovieEditModal();
     }
   }
 
