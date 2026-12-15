@@ -24,4 +24,4 @@ P.O.P.C.O.R.N은 영화 감상의 즐거움을 상징하는 Popcorn(팝콘)과 �
 
 ## 🖼️ 스크린샷
 
-![Uploading image.png…]()
+<img width="1905" height="4148" alt="image" src="https://github.com/user-attachments/assets/be798ccd-6ac5-4c8c-b5d1-9a9e05625668" />
