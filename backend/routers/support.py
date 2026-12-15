@@ -63,6 +63,7 @@ def list_notices(
             n.view_count,
             n.created_at,
             n.updated_at,
+            COALESCE(u.login_id, '') AS login_id,
             COALESCE(u.nickname, u.login_id, '') AS author
         FROM notices n
         LEFT JOIN users u ON n.user_id = u.user_id
@@ -82,6 +83,7 @@ def list_notices(
                 "id": int(row["notice_id"]),
                 "notice_id": int(row["notice_id"]),
                 "user_id": int(row["user_id"]),
+                "login_id": row.get("login_id") or "",
                 "title": row.get("title") or "",
                 "content": row.get("content") or "",
                 "author": row.get("author") or "",

@@ -90,6 +90,7 @@ def list_posts(
             p.view_count,
             p.created_at,
             p.updated_at,
+            COALESCE(u.login_id, '') AS login_id,
             COALESCE(u.nickname, u.login_id, '') AS author
         FROM posts p
         LEFT JOIN users u ON p.user_id = u.user_id
@@ -109,6 +110,7 @@ def list_posts(
                 "id": int(row["post_id"]),
                 "post_id": int(row["post_id"]),
                 "user_id": int(row["user_id"]),
+                "login_id": row.get("login_id") or "",
                 "title": row.get("title") or "",
                 "content": row.get("content") or "",
                 "image_path": row.get("image_path") or "",
