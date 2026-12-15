@@ -77,16 +77,21 @@ function loadMoviePoster(posterEl, movieId, title) {
     if (!posterEl || !movieId) return;
     apiJson(`/api/catalog/artwork?movie_id=${encodeURIComponent(String(movieId))}`, { method: 'GET' })
       .then((res) => {
-        const posterUrl = res.ok && res.data ? res.data.poster_url : '';
+        const posterUrl = res.ok && res.data ? String(res.data.poster_url || '').trim() : '';
         if (posterUrl && posterEl.isConnected) {
           const img = document.createElement('img');
-          img.src = `/api/images/proxy?url=${encodeURIComponent(posterUrl)}`;
+          img.className = 'poster-image';
           img.alt = title || '영화 포스터';
           img.onload = () => {
-            posterEl.innerHTML = '';
-            posterEl.classList.add('has-poster');
+            if (!posterEl.isConnected) return;
+            posterEl.querySelectorAll('img.poster-image').forEach((el) => el.remove());
+            posterEl.classList.add('real-art');
             posterEl.appendChild(img);
           };
+          img.onerror = () => img.remove();
+          img.src = posterUrl.startsWith('/')
+            ? posterUrl
+            : `/api/images/proxy?url=${encodeURIComponent(posterUrl)}`;
         }
       })
       .catch(() => {});
@@ -112,27 +117,6 @@ function loadMoviePoster(posterEl, movieId, title) {
       <small>${year}${grade}</small>
     `;
     loadMoviePoster(a.querySelector('.poster'), rawId, item.title);
-    return a;
-  }
-
-  function buildMovieCard(item) {
-    const movieId = encodeURIComponent(String(item.kmrd_movie_id || item.movie_id || ''));
-    const title = escHtml(item.title || '제목 없음');
-    const orig = escHtml(item.original_title || item.title || 'MOVIE');
-    const year = item.year ? escHtml(item.year) : '연도 미상';
-    const grade = item.grade ? ` · ${escHtml(item.grade)}` : '';
-    const a = document.createElement('a');
-    a.className = 'movie';
-    a.setAttribute('data-mypage-dynamic', '1');
-    a.href = `detail.html?kmrd_movie=${movieId}`;
-    a.innerHTML = `
-      <div class="poster" data-artwork="${escHtml(item.kmrd_movie_id || item.movie_id || '')}" style="--p1:#293b51;--p2:#6b5b95">
-        <b>${orig}</b>
-        <small>POPCORN · MOVIE</small>
-      </div>
-      <h3>${title}</h3>
-      <small>${year}${grade}</small>
-    `;
     return a;
   }
 

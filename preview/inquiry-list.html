@@ -62,14 +62,33 @@ if(popcornReview){document.documentElement.classList.add('is-ui-review');documen
 </main>
 <!-- [안내]
   공통 하단 링크 및 API 출처 고지. 필수 출처/라이선스 문구 유지.
---><footer class="footer"><b class="gold">POPCORN</b><!-- [안내]
-  화면 이동 링크: notices. data-nav와 href는 공통 rewriteLinks()와 연결. 실제 ID/검색 조건을 담은 링크는 팀 연동 시 유지 여부 확인.
---><a class="" data-nav="notices" href="./notices.html">공지사항</a><!-- [안내]
-  화면 이동 링크: support. data-nav와 href는 공통 rewriteLinks()와 연결. 실제 ID/검색 조건을 담은 링크는 팀 연동 시 유지 여부 확인.
---><a class="" data-nav="support" href="./support.html">고객지원</a><a class="" data-nav="board" href="./board.html">자유게시판</a><!-- [안내]
-  화면 이동 링크: admin. data-nav와 href는 공통 rewriteLinks()와 연결. 실제 ID/검색 조건을 담은 링크는 팀 연동 시 유지 여부 확인.
-  data-review-only: 일반 화면에서는 숨겨지는 검토 전용 요소. 실제 데이터/실제 버튼에 무심코 붙이지 말 것.
---><a class="" data-nav="admin" data-review-only="" href="./admin.html">관리자 시안</a><span class="spacer"></span>© 2026 POPCORN · This product uses the TMDB API but is not endorsed or certified by TMDB. · <a href="https://www.omdbapi.com/" rel="noopener noreferrer" target="_blank">OMDb</a> (CC BY-NC 4.0)</footer>
+--><footer class="footer">
+  <div class="footer-inner">
+    <div class="footer-top">
+      <div class="footer-brand">
+        <a class="brand footer-logo" data-nav="home" href="./index.html">
+          <svg aria-hidden="true" fill="none" viewBox="0 0 32 34"><path d="M6 12h20l-3 19H9L6 12Z" fill="#FFD34E"></path><path d="M11 13l2 15M17 13v15M23 13l-2 15" stroke="#8D5D19" stroke-width="2"></path><path d="M7 12C1 6 8 2 12 6c-1-7 9-7 10-1 6-3 10 3 4 7" fill="#FFE9A6"></path></svg>
+          POPCORN
+        </a>
+        <p class="footer-desc">영화 탐색부터 AI 맞춤 추천까지, 나만의 영화 아카이브</p>
+      </div>
+      <nav aria-label="푸터 메뉴" class="footer-nav">
+        <a data-nav="home" href="./index.html">홈</a>
+        <a data-nav="genres" href="./genres.html">영화</a>
+        <a class="ai" data-nav="ai" href="./ai.html">✦ AI 추천</a>
+        <a data-nav="board" href="./board.html">자유게시판</a>
+        <a data-nav="notices" href="./notices.html">공지사항</a>
+        <a data-nav="support" href="./support.html">고객지원</a>
+        <a data-nav="faq" href="./faq.html">FAQ</a>
+        <a data-nav="admin" data-review-only="" href="./admin.html">관리자 시안</a>
+      </nav>
+    </div>
+    <div class="footer-bottom">
+      <span class="footer-copy">© 2026 POPCORN. All rights reserved.</span>
+      <span class="footer-credits">This product uses the TMDB API but is not endorsed or certified by TMDB. · <a href="https://www.omdbapi.com/" rel="noopener noreferrer" target="_blank">OMDb</a> (CC BY-NC 4.0)</span>
+    </div>
+  </div>
+</footer>
 </div>
 <!-- [학습] 순서가 중요합니다. 공통 변수 → 화면 함수 → 이벤트 → 초기화 순으로 실행됩니다. -->
 <script src="./js/01-data-api.js?v=1.0.22"></script>

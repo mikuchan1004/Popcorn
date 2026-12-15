@@ -6,7 +6,7 @@
 // [JS 안내] 브라우저에 저장하는 시안용 사용자 프로필 사진의 키입니다. 검토/미리보기와 일반 상태의 키를 구분하며 실제 회원 DB가 아닙니다.
 const USER_AVATAR_KEY = 'popcorn.demo.user-avatar.v1' + (popcornReview ? '.review' : '');
 // [JS 안내] 사용자 기본 프로필 SVG 아이콘입니다. 배우 프로필 사진과 별개입니다.
-const userIcon = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21v-2a8 8 0 0 1 16 0v2"/></svg>';
+const userIcon = '<svg viewBox="0 0 48 48" fill="currentColor" aria-hidden="true"><circle cx="24" cy="18" r="8"/><path d="M9 45c0-8.284 6.716-14 15-14s15 5.716 15 14z"/></svg>';
 // [JS 안내] 브라우저에 저장된 JPEG 데이터가 올바른 형식과 길이인지 검사해 불러옵니다.
 let userAvatar = '';
 try {
