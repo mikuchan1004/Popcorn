@@ -40,7 +40,7 @@
         const btnRow = document.querySelector('main .account-layout .panel.spread .row');
         if (btnRow && !btnRow.querySelector('[data-admin-shortcut]')) {
           const btn = document.createElement('a');
-          btn.className = 'btn small';
+          btn.className = 'btn';
           btn.href = 'admin.html';
           btn.textContent = '관리자 페이지';
           btn.setAttribute('data-admin-shortcut', '1');
