@@ -14,17 +14,23 @@ import hmac
 import json
 import re
 import secrets
+import threading
 import time
 from typing import Any, Dict, List, Optional
 import pymysql
 from fastapi import APIRouter, HTTPException, Request, Response
 from pydantic import BaseModel
-from backend.config import SECRET_KEY
+from backend.config import COOKIE_SECURE, SECRET_KEY
 from backend.db import execute_write, get_db_connection, query_all, query_one
 from backend.routers.common import not_ready
 
 SESSION_COOKIE_NAME = "popcorn_session"
 SESSION_MAX_AGE_SECONDS = 60 * 60 * 24 * 7  # 7일
+
+
+def _password_fingerprint(password_hash: str) -> str:
+    """비밀번호 변경 시 기존 세션·재설정 토큰 무효화를 위한 해시 지문"""
+    return hashlib.sha256((password_hash or "").encode("utf-8")).hexdigest()[:16]
 
 
 def _b64url_encode(raw: bytes) -> str:
@@ -36,12 +42,19 @@ def _b64url_decode(text: str) -> bytes:
     return base64.urlsafe_b64decode((text + padding).encode("ascii"))
 
 
-def create_session_token(user_id: int, role: str, nickname: str, max_age: int = SESSION_MAX_AGE_SECONDS) -> str:
+def create_session_token(
+    user_id: int,
+    role: str,
+    nickname: str,
+    pw_fp: str = "",
+    max_age: int = SESSION_MAX_AGE_SECONDS,
+) -> str:
     """사용자 세션 정보를 HMAC-SHA256으로 서명한 토큰 생성"""
     payload = {
         "uid": int(user_id),
         "role": role or "member",
         "nickname": nickname or "",
+        "pw_fp": pw_fp or "",
         "exp": int(time.time()) + int(max_age),
     }
     payload_b64 = _b64url_encode(
@@ -87,14 +100,26 @@ def verify_session_token(token: Optional[str]) -> Optional[Dict[str, Any]]:
     return payload
 
 
-def set_session_cookie(response: Response, user_id: int, role: str, nickname: str) -> None:
-    token = create_session_token(user_id=user_id, role=role, nickname=nickname)
+def set_session_cookie(
+    response: Response,
+    user_id: int,
+    role: str,
+    nickname: str,
+    pw_fp: str = "",
+) -> None:
+    token = create_session_token(
+        user_id=user_id,
+        role=role,
+        nickname=nickname,
+        pw_fp=pw_fp,
+    )
     response.set_cookie(
         key=SESSION_COOKIE_NAME,
         value=token,
         max_age=SESSION_MAX_AGE_SECONDS,
         httponly=True,
         samesite="lax",
+        secure=COOKIE_SECURE,
         path="/",
     )
 
@@ -104,18 +129,51 @@ def clear_session_cookie(response: Response) -> None:
         key=SESSION_COOKIE_NAME,
         path="/",
         samesite="lax",
+        secure=COOKIE_SECURE,
     )
 
 
 RESET_TOKEN_MAX_AGE_SECONDS = 600  # 10분
+_FIND_PW_RATE_LIMIT = 10
+_FIND_PW_RATE_WINDOW_SEC = 300
+_find_pw_attempts: Dict[str, List[float]] = {}
+_find_pw_lock = threading.Lock()
 
 
-def create_reset_token(user_id: int, username: str, max_age: int = RESET_TOKEN_MAX_AGE_SECONDS) -> str:
+def _check_find_pw_rate_limit(client_ip: str) -> None:
+    now = time.time()
+    key = (client_ip or "unknown").strip() or "unknown"
+    with _find_pw_lock:
+        recent = [ts for ts in _find_pw_attempts.get(key, []) if now - ts < _FIND_PW_RATE_WINDOW_SEC]
+        if len(recent) >= _FIND_PW_RATE_LIMIT:
+            _find_pw_attempts[key] = recent
+            raise HTTPException(
+                status_code=429,
+                detail="요청이 너무 많습니다. 잠시 후 다시 시도해 주세요.",
+            )
+        recent.append(now)
+        _find_pw_attempts[key] = recent
+        if len(_find_pw_attempts) > 5000:
+            stale = [
+                k for k, vals in _find_pw_attempts.items()
+                if not vals or (now - vals[-1] >= _FIND_PW_RATE_WINDOW_SEC)
+            ]
+            for k in stale:
+                _find_pw_attempts.pop(k, None)
+
+
+def create_reset_token(
+    user_id: int,
+    username: str,
+    pw_fp: str = "",
+    max_age: int = RESET_TOKEN_MAX_AGE_SECONDS,
+) -> str:
     """비밀번호 재설정 본인 확인용 단기 서명 토큰 생성"""
     payload = {
         "purpose": "password_reset",
         "uid": int(user_id),
         "username": username or "",
+        "pw_fp": pw_fp or "",
         "exp": int(time.time()) + int(max_age),
     }
     payload_b64 = _b64url_encode(
@@ -355,6 +413,7 @@ def login(body: LoginRequest, response: Response):
         user_id=int(user["user_id"]),
         role=role,
         nickname=nickname,
+        pw_fp=_password_fingerprint(user.get("password_hash") or ""),
     )
 
     return {
@@ -391,6 +450,11 @@ def signup(body: SignupRequest):
 
     fav_movie_ids = _parse_positive_int_ids(body.favorite_movie_ids)
     fav_person_ids = _parse_positive_int_ids(body.favorite_person_ids)
+    if len(fav_movie_ids) > 100 or len(fav_person_ids) > 100:
+        raise HTTPException(
+            status_code=422,
+            detail="초기 관심 영화·인물은 각각 최대 100개까지 선택할 수 있습니다.",
+        )
     password_hash = hash_password(password)
 
     # 2. 하나의 트랜잭션으로 회원 + 관심 영화 + 관심 인물 저장
@@ -469,6 +533,11 @@ def signup(body: SignupRequest):
         except pymysql.err.IntegrityError as exc:
             conn.rollback()
             if exc.args and exc.args[0] == 1062:
+                err_msg = str(exc.args[1] if len(exc.args) > 1 else "").lower()
+                if "email" in err_msg:
+                    raise HTTPException(status_code=409, detail="이미 사용 중인 이메일입니다.")
+                if "nickname" in err_msg:
+                    raise HTTPException(status_code=409, detail="이미 사용 중인 닉네임입니다.")
                 raise HTTPException(status_code=409, detail="이미 사용 중인 아이디입니다.")
             raise
         except Exception:
@@ -488,11 +557,12 @@ def logout(response: Response):
 
 
 @router.post("/withdraw", summary="회원 탈퇴")
-def withdraw(body: WithdrawRequest, response: Response):
+def withdraw(body: WithdrawRequest, request: Request, response: Response):
     """
     [목표 응답 예시]
     return {"ok": True}
     """
+    current_user = get_current_user(request)
     username = (body.username or "").strip()
     password = body.password or ""
 
@@ -502,13 +572,20 @@ def withdraw(body: WithdrawRequest, response: Response):
             detail="아이디와 비밀번호를 올바르게 입력해 주세요.",
         )
 
+    if username != str(current_user.get("login_id") or ""):
+        raise HTTPException(
+            status_code=403,
+            detail="본인 계정만 탈퇴할 수 있습니다.",
+        )
+
     user = query_one(
         """
         SELECT
             user_id,
             login_id,
             password_hash,
-            role
+            role,
+            user_status_id
         FROM users
         WHERE login_id = %s
         """,
@@ -519,6 +596,12 @@ def withdraw(body: WithdrawRequest, response: Response):
         raise HTTPException(
             status_code=401,
             detail="아이디 또는 비밀번호가 일치하지 않습니다.",
+        )
+
+    if int(user.get("user_status_id") or 0) == 3:
+        raise HTTPException(
+            status_code=403,
+            detail="이용이 정지된 계정은 탈퇴할 수 없습니다.",
         )
 
     if (user.get("role") or "").lower() == "admin":
@@ -532,6 +615,10 @@ def withdraw(body: WithdrawRequest, response: Response):
     with get_db_connection() as conn:
         try:
             with conn.cursor() as cursor:
+                cursor.execute(
+                    "UPDATE inquiries SET admin_id = NULL WHERE admin_id = %s",
+                    (target_user_id,),
+                )
                 # 하위 참조 테이블 순서대로 삭제 후 users 삭제
                 for child_sql in (
                     "DELETE FROM user_movies WHERE user_id = %s",
@@ -573,6 +660,7 @@ def get_current_user(request: Request) -> Dict[str, Any]:
         SELECT
             user_id,
             login_id,
+            password_hash,
             name,
             email,
             nickname,
@@ -592,12 +680,22 @@ def get_current_user(request: Request) -> Dict[str, Any]:
             detail="유효하지 않은 로그인 세션입니다.",
         )
 
+    token_fp = str(payload.get("pw_fp") or "")
+    if token_fp:
+        current_fp = _password_fingerprint(user.get("password_hash") or "")
+        if not hmac.compare_digest(token_fp, current_fp):
+            raise HTTPException(
+                status_code=401,
+                detail="비밀번호가 변경되어 다시 로그인해 주세요.",
+            )
+
     if int(user.get("user_status_id") or 0) == 3:
         raise HTTPException(
             status_code=403,
             detail="이용이 정지된 계정입니다.",
         )
 
+    user.pop("password_hash", None)
     return user
 
 @router.get("/session", summary="현재 로그인 세션 확인")
@@ -616,6 +714,7 @@ def session(request: Request, response: Response):
         """
         SELECT
             user_id,
+            password_hash,
             nickname,
             role,
             user_status_id
@@ -628,6 +727,13 @@ def session(request: Request, response: Response):
     if user is None or int(user.get("user_status_id") or 0) == 3:
         clear_session_cookie(response)
         return {"authenticated": False, "role": None}
+
+    token_fp = str(payload.get("pw_fp") or "")
+    if token_fp:
+        current_fp = _password_fingerprint(user.get("password_hash") or "")
+        if not hmac.compare_digest(token_fp, current_fp):
+            clear_session_cookie(response)
+            return {"authenticated": False, "role": None}
 
     return {
         "authenticated": True,
@@ -678,8 +784,11 @@ def find_id(body: FindIdRequest):
 
 
 @router.post("/find-password", summary="비밀번호 찾기 본인 확인")
-def find_password(body: FindPasswordRequest):
+def find_password(body: FindPasswordRequest, request: Request):
     """이름·이메일·아이디가 일치하는 회원인지 확인하고 비밀번호 재설정 토큰을 발급합니다."""
+    client_ip = request.client.host if request.client else "unknown"
+    _check_find_pw_rate_limit(client_ip)
+
     name = (body.name or "").strip()
     email = (body.email or "").strip()
     username = (body.username or "").strip()
@@ -693,7 +802,7 @@ def find_password(body: FindPasswordRequest):
 
     user = query_one(
         """
-        SELECT user_id, login_id, user_status_id
+        SELECT user_id, login_id, user_status_id, role, password_hash
         FROM users
         WHERE login_id = %s AND name = %s AND LOWER(email) = LOWER(%s)
         """,
@@ -704,6 +813,11 @@ def find_password(body: FindPasswordRequest):
             status_code=404,
             detail="일치하는 회원 정보를 찾을 수 없습니다.",
         )
+    if str(user.get("role") or "").strip().lower() == "admin":
+        raise HTTPException(
+            status_code=403,
+            detail="관리자 계정은 비밀번호 찾기로 재설정할 수 없습니다.",
+        )
     if int(user.get("user_status_id") or 0) == 3:
         raise HTTPException(
             status_code=403,
@@ -713,6 +827,7 @@ def find_password(body: FindPasswordRequest):
     reset_token = create_reset_token(
         user_id=int(user["user_id"]),
         username=str(user["login_id"]),
+        pw_fp=_password_fingerprint(user.get("password_hash") or ""),
     )
     return {
         "ok": True,
@@ -739,19 +854,46 @@ def reset_password(body: ResetPasswordRequest):
             detail="비밀번호는 영문·숫자·특수문자를 포함한 8~20자(공백 제외)로 입력해 주세요.",
         )
 
+    user = query_one(
+        """
+        SELECT user_id, login_id, role, user_status_id, password_hash
+        FROM users
+        WHERE user_id = %s AND login_id = %s
+        """,
+        (int(payload["uid"]), str(payload["username"])),
+    )
+    if user is None or int(user.get("user_status_id") or 0) == 3:
+        raise HTTPException(
+            status_code=404,
+            detail="회원 정보를 찾을 수 없거나 변경할 수 없는 계정입니다.",
+        )
+    if str(user.get("role") or "").strip().lower() == "admin":
+        raise HTTPException(
+            status_code=403,
+            detail="관리자 계정은 비밀번호 찾기로 재설정할 수 없습니다.",
+        )
+
+    token_fp = str(payload.get("pw_fp") or "")
+    current_fp = _password_fingerprint(user.get("password_hash") or "")
+    if not token_fp or not hmac.compare_digest(token_fp, current_fp):
+        raise HTTPException(
+            status_code=401,
+            detail="이미 사용되었거나 만료된 재설정 토큰입니다. 다시 인증해 주세요.",
+        )
+
     new_hash = hash_password(new_password)
     affected = execute_write(
         """
         UPDATE users
         SET password_hash = %s
-        WHERE user_id = %s AND login_id = %s AND user_status_id != 3
+        WHERE user_id = %s AND login_id = %s AND password_hash = %s AND user_status_id != 3
         """,
-        (new_hash, int(payload["uid"]), str(payload["username"])),
+        (new_hash, int(payload["uid"]), str(payload["username"]), user.get("password_hash") or ""),
     )
     if affected < 1:
         raise HTTPException(
-            status_code=404,
-            detail="회원 정보를 찾을 수 없거나 변경할 수 없는 계정입니다.",
+            status_code=409,
+            detail="비밀번호가 이미 변경되었거나 처리할 수 없습니다. 다시 시도해 주세요.",
         )
 
     return {

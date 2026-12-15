@@ -59,6 +59,11 @@ def get_db_connection():
         conn.close()
 
 
+def _sqlite_sql(sql: str) -> str:
+    """SQLite 실행 시 %s 파라미터 플레이스홀더를 ?로 변환합니다."""
+    return sql.replace("%s", "?")
+
+
 def query_all(sql: str, params: Tuple[Any, ...] = ()) -> List[Dict[str, Any]]:
     """여러 줄(목록)을 조회할 때 사용합니다. (예: 영화 목록, 장르 목록)"""
     with get_db_connection() as conn:
@@ -66,7 +71,7 @@ def query_all(sql: str, params: Tuple[Any, ...] = ()) -> List[Dict[str, Any]]:
             with conn.cursor() as cursor:
                 cursor.execute(sql, params)
                 return list(cursor.fetchall())
-        rows = conn.execute(sql, params).fetchall()
+        rows = conn.execute(_sqlite_sql(sql), params).fetchall()
         return [dict(row) for row in rows]
 
 
@@ -77,7 +82,7 @@ def query_one(sql: str, params: Tuple[Any, ...] = ()) -> Optional[Dict[str, Any]
             with conn.cursor() as cursor:
                 cursor.execute(sql, params)
                 return cursor.fetchone()
-        row = conn.execute(sql, params).fetchone()
+        row = conn.execute(_sqlite_sql(sql), params).fetchone()
         return dict(row) if row else None
 
 
@@ -93,7 +98,7 @@ def execute_write(sql: str, params: Tuple[Any, ...] = ()) -> int:
                 with conn.cursor() as cursor:
                     affected_rows = cursor.execute(sql, params)
             else:
-                cursor = conn.execute(sql, params)
+                cursor = conn.execute(_sqlite_sql(sql), params)
                 affected_rows = cursor.rowcount
             conn.commit()
             return affected_rows

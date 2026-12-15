@@ -325,7 +325,7 @@
                 const r = await call('session');
                 if (r.authenticated !== true)
                     throw Object.assign(new Error(), { status: 401 });
-                if (page.startsWith('admin') && r.role !== 'admin') {
+                if (page.startsWith('admin') && String(r.role || '').trim().toLowerCase() !== 'admin') {
                     location.replace(path('forbidden'));
                     return;
                 }

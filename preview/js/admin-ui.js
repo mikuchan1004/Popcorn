@@ -52,7 +52,7 @@
     }
   }
 
-  if (!['admin', 'admin-users', 'admin-inquiries', 'admin-notices', 'admin-movie-add', 'admin-movie-edit'].includes(pageName)) {
+  if (!['admin', 'admin-users', 'admin-inquiries', 'admin-notices', 'admin-movies', 'admin-movie-add', 'admin-movie-edit', 'admin-answer', 'admin-notice-detail'].includes(pageName)) {
     if (document.readyState === 'loading') {
       document.addEventListener('DOMContentLoaded', injectAdminShortcutIfAdmin);
     } else {
@@ -124,6 +124,27 @@
         <a class="btn secondary" href="index.html">메인으로</a>
       </div>
     `;
+  }
+
+  async function ensureAdminSession(container, clearContainer = false) {
+    try {
+      const res = await apiJson('/api/auth/session', { method: 'GET' });
+      if (res.ok && res.data && res.data.authenticated && String(res.data.role || '').trim().toLowerCase() === 'admin') {
+        return true;
+      }
+      const status = res.ok && res.data && res.data.authenticated ? 403 : 401;
+      if (container) {
+        if (clearContainer) container.innerHTML = '';
+        renderAdminAuthNotice(container, status);
+      }
+      return false;
+    } catch {
+      if (container) {
+        if (clearContainer) container.innerHTML = '';
+        renderAdminAuthNotice(container, 401);
+      }
+      return false;
+    }
   }
 
   function renderPagination(paginationEl, total, page, size, onMove) {
@@ -200,17 +221,17 @@
     const notices = (noticeRes.ok && Array.isArray(noticeRes.data.items) ? noticeRes.data.items : []).map((n) => ({
       id: n.notice_id || n.id,
       kind: '공지',
-      userId: n.user_id || '-',
+      authorId: n.login_id || (n.user_id ? `#${n.user_id}` : '-'),
       nickname: n.author || '관리자',
       title: n.title || '(제목 없음)',
       createdAt: n.created_at || '',
-      href: 'admin-notices.html',
+      href: `admin-notices.html?id=${encodeURIComponent(String(n.notice_id || n.id || ''))}`,
     }));
 
     const posts = (postRes.ok && Array.isArray(postRes.data.items) ? postRes.data.items : []).map((p) => ({
       id: p.post_id || p.id,
       kind: '자유게시판',
-      userId: p.user_id || '-',
+      authorId: p.login_id || (p.user_id ? `#${p.user_id}` : '-'),
       nickname: p.author || '회원',
       title: p.title || '(제목 없음)',
       createdAt: p.created_at || '',
@@ -235,7 +256,7 @@
       tr.innerHTML = `
         <td>${escHtml(row.id)}</td>
         <td>${escHtml(row.kind)}</td>
-        <td>#${escHtml(row.userId)}</td>
+        <td>${escHtml(row.authorId)}</td>
         <td>${escHtml(row.nickname)}</td>
         <td><a href="${escHtml(row.href)}">${escHtml(row.title)}</a></td>
         <td>${escHtml(formatDate(row.createdAt))}</td>
@@ -249,14 +270,58 @@
     const main = document.querySelector('main');
     const tbody = document.querySelector('main table tbody');
     const paginationEl = document.querySelector('main .pagination');
+    const spreadEl = document.querySelector('main .spread');
     const searchInput = document.querySelector('main .spread input');
     if (!main || !tbody) return;
 
     let currentPage = 1;
     let currentQuery = '';
+    let currentStatus = 'all';
     const pageSize = 10;
 
+    if (spreadEl && !spreadEl.querySelector('[data-admin-status-filter]')) {
+      const statusSelect = document.createElement('select');
+      statusSelect.setAttribute('data-admin-status-filter', '1');
+      statusSelect.style.maxWidth = '160px';
+      statusSelect.innerHTML = `
+        <option value="all">전체 상태</option>
+        <option value="active">정상</option>
+        <option value="warned">경고</option>
+        <option value="suspended">정지</option>
+      `;
+      statusSelect.addEventListener('change', () => {
+        currentStatus = statusSelect.value || 'all';
+        currentPage = 1;
+        loadUsers();
+      });
+      const firstChild = spreadEl.firstElementChild;
+      if (firstChild && firstChild.tagName === 'SPAN' && !firstChild.textContent.trim()) {
+        spreadEl.replaceChild(statusSelect, firstChild);
+      } else {
+        spreadEl.prepend(statusSelect);
+      }
+    }
+
     if (searchInput) {
+      if (spreadEl && !spreadEl.querySelector('[data-admin-user-search]')) {
+        const searchWrap = document.createElement('div');
+        searchWrap.className = 'row';
+        searchInput.parentElement.insertBefore(searchWrap, searchInput);
+        searchWrap.appendChild(searchInput);
+
+        const searchBtn = document.createElement('button');
+        searchBtn.className = 'btn small secondary';
+        searchBtn.type = 'button';
+        searchBtn.textContent = '검색';
+        searchBtn.setAttribute('data-admin-user-search', '1');
+        searchBtn.addEventListener('click', () => {
+          currentQuery = (searchInput.value || '').trim();
+          currentPage = 1;
+          loadUsers();
+        });
+        searchWrap.appendChild(searchBtn);
+      }
+
       searchInput.addEventListener('keydown', (e) => {
         if (e.key === 'Enter') {
           e.preventDefault();
@@ -269,6 +334,8 @@
 
     async function runUserAction(userId, action, label) {
       if (action === 'suspend' && !confirm('이 회원을 정지 상태로 전환하시겠습니까?')) return;
+      if (action === 'promote_admin' && !confirm('이 회원에게 관리자 권한을 부여하시겠습니까?')) return;
+      if (action === 'demote_member' && !confirm('이 회원의 관리자 권한을 해제하시겠습니까?')) return;
       const res = await apiJson(`/api/admin/users/${encodeURIComponent(String(userId))}/status`, {
         method: 'POST',
         body: JSON.stringify({ action }),
@@ -294,6 +361,7 @@
         size: String(pageSize),
       });
       if (currentQuery) qs.set('q', currentQuery);
+      if (currentStatus && currentStatus !== 'all') qs.set('status', currentStatus);
 
       try {
         const res = await apiJson(`/api/admin/users?${qs.toString()}`, { method: 'GET' });
@@ -340,6 +408,7 @@
                   <button class="btn small secondary" type="button" data-user-act="warn">경고 추가</button>
                   <button class="btn small secondary" type="button" data-user-act="unwarn">경고 제거</button>
                   <button class="btn small ${statusId === 3 ? 'secondary' : 'danger'}" type="button" data-user-act="${statusId === 3 ? 'unsuspend' : 'suspend'}">${statusId === 3 ? '정지 해제' : '회원정지'}</button>
+                  <button class="btn small secondary" type="button" data-user-act="${isAdmin ? 'demote_member' : 'promote_admin'}">${isAdmin ? '권한 해제' : '관리자 지정'}</button>
                 </div>
               </td>
             `;
@@ -430,11 +499,14 @@
 
         const items = Array.isArray(res.data.items) ? res.data.items : [];
         const total = Number(res.data.total || 0);
-        const pendingCount = items.filter(
-          (x) => Number(x.inquiry_status_id) === 1 || x.status_name === '답변 대기'
-        ).length;
+        const pendingCount =
+          res.data.pending_count !== undefined && res.data.pending_count !== null
+            ? Number(res.data.pending_count || 0)
+            : items.filter(
+                (x) => Number(x.inquiry_status_id) === 1 || x.status_name === '답변 대기'
+              ).length;
         if (badgeEl) {
-          badgeEl.textContent = st === 'pending' ? `답변 대기 ${total}건` : `답변 대기 ${pendingCount}건`;
+          badgeEl.textContent = `답변 대기 ${pendingCount.toLocaleString()}건`;
         }
 
         if (items.length === 0) {
@@ -447,7 +519,7 @@
             const isDone = Number(item.inquiry_status_id) === 2 || item.status_name === '답변 완료';
             const badgeClass = isDone ? 'status green' : 'status orange';
             const badgeText = item.status_name || (isDone ? '답변 완료' : '답변 대기');
-            const sender = item.user_nickname || item.username || `#${item.user_id}`;
+            const sender = item.nickname || item.user_nickname || item.username || `#${item.user_id}`;
 
             const tr = document.createElement('tr');
             tr.setAttribute('data-admin-dynamic', '1');
@@ -553,9 +625,12 @@
     const paginationEl = document.querySelector('main .pagination');
     const tableWrap = document.querySelector('main .table-wrap');
     if (!main || !tbody) return;
+    if (!(await ensureAdminSession(main, true))) return;
 
     let currentPage = 1;
     const pageSize = 10;
+    const targetNoticeId = (new URLSearchParams(location.search).get('id') || '').trim();
+    let handledTargetNotice = false;
 
     if (tableWrap && !main.querySelector('[data-admin-notice-form]')) {
       const sec = document.createElement('section');
@@ -660,6 +735,7 @@
               <td>
                 <div class="row">
                   <button class="btn small secondary" type="button" data-notice-view="1">내용 보기</button>
+                  <button class="btn small secondary" type="button" data-notice-edit="1">수정</button>
                   <button class="btn small danger" type="button" data-notice-del="1">삭제</button>
                 </div>
               </td>
@@ -674,10 +750,85 @@
               </td>
             `;
 
+            const editTr = document.createElement('tr');
+            editTr.setAttribute('data-admin-dynamic', '1');
+            editTr.style.display = 'none';
+            editTr.innerHTML = `
+              <td colspan="5" style="padding:16px; background:rgba(255,255,255,0.03);">
+                <div class="stack" style="gap:10px">
+                  <label class="field">
+                    <span>공지 제목</span>
+                    <input type="text" data-notice-edit-title="1" value="${escHtml(notice.title || '')}" />
+                  </label>
+                  <label class="field">
+                    <span>공지 내용</span>
+                    <textarea rows="4" data-notice-edit-content="1">${escHtml(notice.content || '')}</textarea>
+                  </label>
+                  <div class="row">
+                    <button class="btn small" type="button" data-notice-edit-save="1">수정 저장</button>
+                    <button class="btn small secondary" type="button" data-notice-edit-cancel="1">취소</button>
+                  </div>
+                </div>
+              </td>
+            `;
+
             const viewBtn = tr.querySelector('button[data-notice-view]');
             if (viewBtn) {
               viewBtn.addEventListener('click', () => {
+                editTr.style.display = 'none';
                 bodyTr.style.display = bodyTr.style.display === 'none' ? '' : 'none';
+              });
+            }
+
+            const editBtn = tr.querySelector('button[data-notice-edit]');
+            const editTitleInput = editTr.querySelector('input[data-notice-edit-title]');
+            const editContentInput = editTr.querySelector('textarea[data-notice-edit-content]');
+            const editSaveBtn = editTr.querySelector('button[data-notice-edit-save]');
+            const editCancelBtn = editTr.querySelector('button[data-notice-edit-cancel]');
+
+            if (editBtn) {
+              editBtn.addEventListener('click', () => {
+                bodyTr.style.display = 'none';
+                editTr.style.display = editTr.style.display === 'none' ? '' : 'none';
+                if (editTr.style.display !== 'none' && editTitleInput) editTitleInput.focus();
+              });
+            }
+
+            if (editCancelBtn) {
+              editCancelBtn.addEventListener('click', () => {
+                editTr.style.display = 'none';
+              });
+            }
+
+            if (editSaveBtn) {
+              editSaveBtn.addEventListener('click', async () => {
+                const newTitle = (editTitleInput ? editTitleInput.value : '').trim();
+                const newContent = (editContentInput ? editContentInput.value : '').trim();
+                if (!newTitle || !newContent) {
+                  notify('공지 제목과 내용을 모두 입력해 주세요.');
+                  return;
+                }
+                editSaveBtn.disabled = true;
+                try {
+                  const editRes = await apiJson(`/api/admin/notices/${encodeURIComponent(String(nid))}`, {
+                    method: 'PUT',
+                    body: JSON.stringify({ title: newTitle, content: newContent }),
+                  });
+                  if (editRes.status === 401 || editRes.status === 403) {
+                    renderAdminAuthNotice(main, editRes.status, editRes.data.detail);
+                    return;
+                  }
+                  if (!editRes.ok) {
+                    notify(editRes.data.detail || '공지 수정에 실패했습니다.');
+                    editSaveBtn.disabled = false;
+                    return;
+                  }
+                  notify('공지사항이 수정되었습니다.');
+                  loadAdminNotices();
+                } catch {
+                  notify('서버 통신 중 오류가 발생했습니다.');
+                  editSaveBtn.disabled = false;
+                }
               });
             }
 
@@ -706,6 +857,12 @@
 
             tbody.appendChild(tr);
             tbody.appendChild(bodyTr);
+            tbody.appendChild(editTr);
+            if (!handledTargetNotice && targetNoticeId && String(nid) === targetNoticeId) {
+              bodyTr.style.display = '';
+              handledTargetNotice = true;
+              setTimeout(() => tr.scrollIntoView({ behavior: 'smooth', block: 'center' }), 50);
+            }
           });
         }
 
@@ -817,8 +974,20 @@
     return setPreview;
   }
 
+  // 4-1) 관리자 영화 DB 관리 (admin-movies.html)
+  async function initAdminMoviesPage() {
+    const main = document.querySelector('main');
+    if (!main) return;
+    const ok = await ensureAdminSession(main, true);
+    if (!ok) {
+      main.setAttribute('data-backend-owned', '1');
+    }
+  }
+
   // 5) 영화 추가 팝업 (admin-movie-add.html)
-  function initAdminMovieAddModal() {
+  async function initAdminMovieAddModal() {
+    const modal = document.querySelector('.overlay .modal');
+    if (!(await ensureAdminSession(modal || document.querySelector('main'), true))) return;
     const form = document.querySelector('.overlay .modal form');
     if (!form) return;
     form.setAttribute('data-backend-owned', '1');
@@ -891,6 +1060,8 @@
 
   // 6) 영화 수정·삭제 팝업 (admin-movie-edit.html)
   async function initAdminMovieEditModal() {
+    const modal = document.querySelector('.overlay .modal');
+    if (!(await ensureAdminSession(modal || document.querySelector('main'), true))) return;
     const form = document.querySelector('.overlay .modal form');
     if (!form) return;
     form.setAttribute('data-backend-owned', '1');
@@ -1034,6 +1205,245 @@
     }
   }
 
+  // 7) 문의 답변 팝업 (admin-answer.html)
+  async function initAdminAnswerModal() {
+    const modal = document.querySelector('.overlay .modal');
+    if (!(await ensureAdminSession(modal || document.querySelector('main'), true))) return;
+    const form = document.querySelector('.overlay .modal form');
+    if (!form) return;
+    form.setAttribute('data-backend-owned', '1');
+    form.removeAttribute('data-form');
+
+    const params = new URLSearchParams(location.search);
+    const inquiryId = (params.get('id') || params.get('inquiry_id') || '').trim();
+    const inputs = Array.from(form.querySelectorAll('input'));
+    const textareas = Array.from(form.querySelectorAll('textarea'));
+    const idEl = inputs[0] || null;
+    const categoryEl = inputs[1] || null;
+    const senderEl = inputs[2] || null;
+    const titleEl = inputs[3] || null;
+    const contentEl = textareas[0] || null;
+    const answerEl = textareas[1] || null;
+    if (contentEl) contentEl.readOnly = true;
+
+    const submitBtn = form.querySelector('button.btn:not(.danger):not(.secondary)');
+    const delBtn = form.querySelector('button.btn.danger');
+    if (delBtn) {
+      delBtn.setAttribute('data-backend-owned', '1');
+      delBtn.removeAttribute('data-action');
+    }
+
+    if (!inquiryId) {
+      showAdminMsg('문의 번호가 없습니다. 문의관리 목록에서 선택해 주세요.');
+      location.href = 'admin-inquiries.html';
+      return;
+    }
+
+    try {
+      const res = await apiJson(`/api/admin/inquiries/${encodeURIComponent(inquiryId)}`, { method: 'GET' });
+      if (res.status === 401 || res.status === 403) {
+        renderAdminAuthNotice(modal || document.querySelector('main'), res.status, res.data.detail);
+        return;
+      }
+      if (!res.ok) {
+        showAdminMsg(res.data.detail || '문의 정보를 불러오지 못했습니다.');
+        return;
+      }
+      const d = res.data || {};
+      if (idEl) idEl.value = String(d.inquiry_id || d.id || inquiryId);
+      if (categoryEl) categoryEl.value = d.category || '일반 문의';
+      if (senderEl) senderEl.value = d.nickname || d.username || (d.user_id ? `#${d.user_id}` : '');
+      if (titleEl) titleEl.value = d.title || '';
+      if (contentEl) contentEl.value = d.content || '';
+      if (answerEl) answerEl.value = d.answer || '';
+    } catch {
+      showAdminMsg('문의 정보 조회 중 오류가 발생했습니다.');
+    }
+
+    form.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      e.stopImmediatePropagation();
+
+      const answerText = (answerEl?.value || '').trim();
+      if (!answerText) {
+        showAdminMsg('답변 내용을 입력해 주세요.');
+        answerEl?.focus();
+        return;
+      }
+
+      if (submitBtn) {
+        submitBtn.disabled = true;
+        submitBtn.textContent = '전달 중...';
+      }
+      try {
+        const res = await apiJson(`/api/admin/inquiries/${encodeURIComponent(inquiryId)}/answer`, {
+          method: 'POST',
+          body: JSON.stringify({ answer: answerText }),
+        });
+        if (!res.ok) {
+          showAdminMsg(res.data.detail || '답변 등록에 실패했습니다.');
+          if (submitBtn) {
+            submitBtn.disabled = false;
+            submitBtn.textContent = '답변 전달';
+          }
+          return;
+        }
+        showAdminMsg('답변이 등록되었습니다.');
+        location.href = 'admin-inquiries.html';
+      } catch {
+        showAdminMsg('서버 통신 중 오류가 발생했습니다.');
+        if (submitBtn) {
+          submitBtn.disabled = false;
+          submitBtn.textContent = '답변 전달';
+        }
+      }
+    });
+
+    if (delBtn) {
+      delBtn.addEventListener('click', async (e) => {
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        if (!confirm(`문의 #${inquiryId}을(를) 정말 삭제하시겠습니까?`)) return;
+        delBtn.disabled = true;
+        delBtn.textContent = '삭제 중...';
+        try {
+          const res = await apiJson(`/api/admin/inquiries/${encodeURIComponent(inquiryId)}`, {
+            method: 'DELETE',
+          });
+          if (!res.ok) {
+            showAdminMsg(res.data.detail || '문의 삭제에 실패했습니다.');
+            delBtn.disabled = false;
+            delBtn.textContent = '문의 삭제';
+            return;
+          }
+          showAdminMsg('문의가 삭제되었습니다.');
+          location.href = 'admin-inquiries.html';
+        } catch {
+          showAdminMsg('서버 통신 중 오류가 발생했습니다.');
+          delBtn.disabled = false;
+          delBtn.textContent = '문의 삭제';
+        }
+      });
+    }
+  }
+
+  // 8) 공지 상세·수정·삭제 팝업 (admin-notice-detail.html)
+  async function initAdminNoticeDetailModal() {
+    const modal = document.querySelector('.overlay .modal');
+    if (!(await ensureAdminSession(modal || document.querySelector('main'), true))) return;
+    const form = document.querySelector('.overlay .modal form');
+    if (!form) return;
+    form.setAttribute('data-backend-owned', '1');
+    form.removeAttribute('data-form');
+
+    const params = new URLSearchParams(location.search);
+    const noticeId = (params.get('id') || params.get('notice_id') || '').trim();
+    const inputs = Array.from(form.querySelectorAll('input'));
+    const idEl = inputs[0] || null;
+    const dateEl = inputs[1] || null;
+    const titleEl = inputs[2] || null;
+    const contentEl = form.querySelector('textarea');
+    if (dateEl) dateEl.readOnly = true;
+
+    const submitBtn = form.querySelector('button.btn:not(.danger):not(.secondary)');
+    const delBtn = form.querySelector('button.btn.danger');
+    if (delBtn) {
+      delBtn.setAttribute('data-backend-owned', '1');
+      delBtn.removeAttribute('data-action');
+    }
+
+    if (!noticeId) {
+      showAdminMsg('공지 번호가 없습니다. 공지사항 목록에서 선택해 주세요.');
+      location.href = 'admin-notices.html';
+      return;
+    }
+
+    try {
+      const res = await apiJson(`/api/admin/notices/${encodeURIComponent(noticeId)}`, { method: 'GET' });
+      if (res.status === 401 || res.status === 403) {
+        renderAdminAuthNotice(modal || document.querySelector('main'), res.status, res.data.detail);
+        return;
+      }
+      if (!res.ok) {
+        showAdminMsg(res.data.detail || '공지사항을 불러오지 못했습니다.');
+        return;
+      }
+      const d = res.data || {};
+      if (idEl) idEl.value = String(d.notice_id || d.id || noticeId);
+      if (dateEl) dateEl.value = String(d.created_at || '').slice(0, 10);
+      if (titleEl) titleEl.value = d.title || '';
+      if (contentEl) contentEl.value = d.content || '';
+    } catch {
+      showAdminMsg('공지사항 조회 중 오류가 발생했습니다.');
+    }
+
+    form.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      e.stopImmediatePropagation();
+
+      const newTitle = (titleEl?.value || '').trim();
+      const newContent = (contentEl?.value || '').trim();
+      if (!newTitle || !newContent) {
+        showAdminMsg('공지 제목과 내용을 모두 입력해 주세요.');
+        return;
+      }
+
+      if (submitBtn) {
+        submitBtn.disabled = true;
+        submitBtn.textContent = '수정 중...';
+      }
+      try {
+        const res = await apiJson(`/api/admin/notices/${encodeURIComponent(noticeId)}`, {
+          method: 'PUT',
+          body: JSON.stringify({ title: newTitle, content: newContent }),
+        });
+        if (!res.ok) {
+          showAdminMsg(res.data.detail || '공지 수정에 실패했습니다.');
+          if (submitBtn) {
+            submitBtn.disabled = false;
+            submitBtn.textContent = '수정';
+          }
+          return;
+        }
+        showAdminMsg('공지사항이 수정되었습니다.');
+        location.href = 'admin-notices.html';
+      } catch {
+        showAdminMsg('서버 통신 중 오류가 발생했습니다.');
+        if (submitBtn) {
+          submitBtn.disabled = false;
+          submitBtn.textContent = '수정';
+        }
+      }
+    });
+
+    if (delBtn) {
+      delBtn.addEventListener('click', async (e) => {
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        if (!confirm(`공지사항 #${noticeId}을(를) 정말 삭제하시겠습니까?`)) return;
+        delBtn.disabled = true;
+        delBtn.textContent = '삭제 중...';
+        try {
+          const res = await apiJson(`/api/admin/notices/${encodeURIComponent(noticeId)}`, {
+            method: 'DELETE',
+          });
+          if (!res.ok) {
+            showAdminMsg(res.data.detail || '공지 삭제에 실패했습니다.');
+            delBtn.disabled = false;
+            delBtn.textContent = '삭제';
+            return;
+          }
+          showAdminMsg('공지사항이 삭제되었습니다.');
+          location.href = 'admin-notices.html';
+        } catch {
+          showAdminMsg('서버 통신 중 오류가 발생했습니다.');
+          delBtn.disabled = false;
+          delBtn.textContent = '삭제';
+        }
+      });
+    }
+  }
+
   function start() {
     if (pageName === 'admin') {
       initAdminDashboard();
@@ -1043,10 +1453,16 @@
       initAdminInquiriesPage();
     } else if (pageName === 'admin-notices') {
       initAdminNoticesPage();
+    } else if (pageName === 'admin-movies') {
+      initAdminMoviesPage();
     } else if (pageName === 'admin-movie-add') {
       initAdminMovieAddModal();
     } else if (pageName === 'admin-movie-edit') {
       initAdminMovieEditModal();
+    } else if (pageName === 'admin-answer') {
+      initAdminAnswerModal();
+    } else if (pageName === 'admin-notice-detail') {
+      initAdminNoticeDetailModal();
     }
   }
 

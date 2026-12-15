@@ -6,15 +6,20 @@
 """
 import re
 from typing import Optional
+from urllib.parse import urlparse
 
-from fastapi import APIRouter, HTTPException, Request
+import pymysql
+from fastapi import APIRouter, HTTPException, Request, Response
 from pydantic import BaseModel
 
 from backend.db import get_db_connection, query_all, query_one
 from backend.routers.auth import (
+    _password_fingerprint,
     get_current_user,
     hash_password,
     is_valid_password,
+    set_session_cookie,
+    verify_password,
 )
 from backend.routers.common import not_ready
 
@@ -81,6 +86,7 @@ class ProfileUpdateRequest(BaseModel):
     email: Optional[str] = None
     nickname: Optional[str] = None
     profile_image: Optional[str] = None
+    current_password: Optional[str] = None
     new_password: Optional[str] = None
 
 
@@ -97,25 +103,27 @@ def _validate_profile_image_url(url: str) -> str:
         return ""
     if len(cleaned) > 2048 or any(ch.isspace() for ch in cleaned):
         raise HTTPException(status_code=422, detail="올바른 프로필 이미지 경로를 입력해 주세요.")
-    if not (
-        cleaned.startswith("https://")
-        or cleaned.startswith("http://")
-        or cleaned.startswith("/static/")
-    ):
-        raise HTTPException(
-            status_code=422,
-            detail="프로필 이미지는 http(s) URL 또는 /static/ 경로만 사용할 수 있습니다.",
-        )
-    return cleaned
+    if cleaned.startswith("/assets/"):
+        if ".." in cleaned.split("/"):
+            raise HTTPException(status_code=422, detail="올바른 프로필 이미지 경로를 입력해 주세요.")
+        return cleaned
+    parsed = urlparse(cleaned)
+    if parsed.scheme in ("http", "https") and parsed.hostname:
+        return cleaned
+    raise HTTPException(
+        status_code=422,
+        detail="프로필 이미지는 http(s) URL 또는 /assets/ 경로만 사용할 수 있습니다.",
+    )
 
 
 @router.patch("/profile", summary="내 프로필 수정")
-def update_profile(body: ProfileUpdateRequest, request: Request):
+def update_profile(body: ProfileUpdateRequest, request: Request, response: Response):
     user = get_current_user(request)
     user_id = int(user["user_id"])
 
     set_clauses = []
     params = []
+    new_pw_hash: Optional[str] = None
 
     if body.name is not None:
         name_val = body.name.strip()
@@ -148,13 +156,29 @@ def update_profile(body: ProfileUpdateRequest, request: Request):
         params.append(img_val if img_val else None)
 
     if body.new_password is not None and body.new_password != "":
+        current_pw = body.current_password or ""
+        if not current_pw:
+            raise HTTPException(
+                status_code=422,
+                detail="비밀번호를 변경하려면 현재 비밀번호를 입력해 주세요.",
+            )
+        auth_row = query_one(
+            "SELECT password_hash FROM users WHERE user_id = %s",
+            (user_id,),
+        )
+        if auth_row is None or not verify_password(current_pw, auth_row.get("password_hash") or ""):
+            raise HTTPException(
+                status_code=401,
+                detail="현재 비밀번호가 일치하지 않습니다.",
+            )
         if not is_valid_password(body.new_password):
             raise HTTPException(
                 status_code=422,
                 detail="비밀번호는 8~20자이며 영문, 숫자, 특수문자를 모두 포함하고 공백이 없어야 합니다.",
             )
+        new_pw_hash = hash_password(body.new_password)
         set_clauses.append("password_hash = %s")
-        params.append(hash_password(body.new_password))
+        params.append(new_pw_hash)
 
     if not set_clauses:
         raise HTTPException(status_code=422, detail="수정할 프로필 항목을 입력해 주세요.")
@@ -169,11 +193,24 @@ def update_profile(body: ProfileUpdateRequest, request: Request):
                     tuple(params),
                 )
             conn.commit()
+        except pymysql.err.IntegrityError as exc:
+            conn.rollback()
+            if exc.args and exc.args[0] == 1062:
+                raise HTTPException(status_code=409, detail="이미 사용 중인 이메일 또는 닉네임입니다.")
+            raise
         except Exception:
             conn.rollback()
             raise
 
     updated = get_profile(request)
+    if new_pw_hash is not None:
+        set_session_cookie(
+            response=response,
+            user_id=user_id,
+            role=str(updated.get("role") or user.get("role") or "member"),
+            nickname=str(updated.get("nickname") or ""),
+            pw_fp=_password_fingerprint(new_pw_hash),
+        )
     return {"ok": True, "profile": updated}
 
 def _parse_positive_int_id(raw_id: str, label: str = "영화 ID") -> int:
@@ -332,12 +369,13 @@ def _set_user_movie_flag(user_id: int, movie_id: int, flag_col: str, enabled: bo
     if flag_col not in ("is_favorite", "is_watchlist"):
         raise ValueError("지원하지 않는 영화 상태 컬럼입니다.")
 
-    movie = query_one(
-        "SELECT movie_id FROM movies WHERE movie_id = %s",
-        (movie_id,),
-    )
-    if movie is None:
-        raise HTTPException(status_code=404, detail="해당 영화를 찾을 수 없습니다.")
+    if enabled:
+        movie = query_one(
+            "SELECT movie_id FROM movies WHERE movie_id = %s",
+            (movie_id,),
+        )
+        if movie is None:
+            raise HTTPException(status_code=404, detail="해당 영화를 찾을 수 없습니다.")
 
     other_col = "is_watchlist" if flag_col == "is_favorite" else "is_favorite"
     new_val = 1 if enabled else 0

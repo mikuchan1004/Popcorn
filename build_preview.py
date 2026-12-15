@@ -7,7 +7,7 @@ def build():
     preview = ROOT / 'preview'
     preview.mkdir(exist_ok=True)
     # Jinja2가 처리한 HTML과 정적 리소스만 복사합니다. 원본은 templates/static입니다.
-    shutil.copytree(ROOT / 'static', preview, dirs_exist_ok=True)
+    shutil.copytree(ROOT / 'static', preview, dirs_exist_ok=True, ignore=shutil.ignore_patterns('uploads'))
     shutil.copy2(ROOT / 'preview_support' / 'preview-data.js', preview / 'preview-data.js')
     for filename in PAGES:
         (preview / filename).write_text(render_page(filename, static_preview=True), encoding='utf-8')

@@ -59,3 +59,4 @@ DB_NAME = os.getenv("DB_NAME", "popcorn")
 
 # 보안 시크릿 키 (.env 파일에 입력)
 SECRET_KEY = os.getenv("SECRET_KEY", "dev-only-change-this-in-env")
+COOKIE_SECURE = os.getenv("COOKIE_SECURE", "false").lower() == "true"

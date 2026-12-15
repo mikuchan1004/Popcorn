@@ -150,7 +150,9 @@
                         posterEl.appendChild(img);
                     };
                     img.onerror = () => img.remove();
-                    img.src = `/api/images/proxy?url=${encodeURIComponent(url)}`;
+                    img.src = (url.startsWith('/assets/uploads/') && !url.includes('..'))
+                        ? url
+                        : `/api/images/proxy?url=${encodeURIComponent(url)}`;
                 })
                 .catch(() => {});
         });
@@ -204,6 +206,7 @@
 
  function renderChatSidebar(chats) {
         if (!sideAside) return;
+        const historyHost = sideAside.querySelector('#mobile-chat-history') || sideAside;
         sideAside.querySelectorAll('[data-ai-history="true"]').forEach(el => el.remove());
 
         if (!chats.length) {
@@ -212,7 +215,7 @@
             empty.dataset.aiHistory = 'true';
             empty.style.cssText = 'font-size:12px;margin:4px 0 0;';
             empty.textContent = '저장된 채팅 기록이 없어요.';
-            sideAside.appendChild(empty);
+            historyHost.appendChild(empty);
             return;
         }
 
@@ -228,7 +231,7 @@
                 renderUserBubble(chat.prompt);
                 renderResult(chat);
             });
-            sideAside.appendChild(a);
+            historyHost.appendChild(a);
         });
     }
 

@@ -92,6 +92,10 @@ catch {
 // [JS 안내] 외부 API 또는 미리보기 상태 검사 버튼의 동작입니다. 요청 중 버튼 비활성화, 결과 표시, 오류 처리, 종료 시 버튼 복구를 담당합니다.
 $('#providerCheck').onclick = async () => { const b = $('#providerCheck'); b.disabled = true; $('#diagnostics').open = true; $('#providerResult').textContent = '실제 API 조회 중…'; try {
     const r = await (window.popcornPreviewFetch || fetch)('/api/providers/check', { cache: 'no-store' });
+    if (r.status === 401 || r.status === 403) {
+        $('#providerResult').textContent = '관리자 계정으로 로그인한 뒤 진단할 수 있습니다.';
+        return;
+    }
     if (!r.ok)
         throw Error('HTTP ' + r.status);
     const d = await r.json();

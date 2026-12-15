@@ -5,6 +5,7 @@
 팀에서 직접 설계·구현하는 게시판 영역의 시작 뼈대입니다.
 URL이나 필드는 팀 회의 결과에 맞게 자유롭게 바꾸셔도 됩니다.
 """
+import re
 from typing import Optional
 
 from fastapi import APIRouter, HTTPException, Query, Request
@@ -23,6 +24,21 @@ class PostCreateRequest(BaseModel):
     image_path: Optional[str] = None
 
 
+POST_IMAGE_PATH_RE = re.compile(r"^/assets/uploads/posts/[0-9a-f]{32}\.(jpg|png|webp|gif)$")
+
+
+def _validate_post_image_path(raw_image: str) -> Optional[str]:
+    cleaned = (raw_image or "").strip()
+    if not cleaned:
+        return None
+    if len(cleaned) > 2048 or ".." in cleaned or not POST_IMAGE_PATH_RE.fullmatch(cleaned):
+        raise HTTPException(
+            status_code=422,
+            detail="올바른 첨부 이미지 경로가 아닙니다. (/assets/uploads/posts/...)",
+        )
+    return cleaned
+
+
 class PostUpdateRequest(BaseModel):
     title: str
     content: str
@@ -34,9 +50,11 @@ def list_posts(
     page: int = Query(default=1, ge=1),
     size: int = Query(default=20, ge=1, le=100),
     q: Optional[str] = Query(default=None),
+    field: str = Query(default="title", description="검색 기준: title 또는 author"),
 ):
     raw_q = q.default if hasattr(q, "default") else q
     keyword = (raw_q or "").strip()
+    search_field = (field or "title").strip().lower()
     where_sql = ""
     params = []
 
@@ -47,11 +65,15 @@ def list_posts(
             .replace("_", "\\_")
         )
         like_val = f"%{escaped}%"
-        where_sql = " WHERE (p.title LIKE %s ESCAPE '\\\\' OR p.content LIKE %s ESCAPE '\\\\')"
-        params.extend([like_val, like_val])
+        if search_field == "author":
+            where_sql = " WHERE COALESCE(u.nickname, u.login_id, '') LIKE %s ESCAPE '\\\\'"
+            params.append(like_val)
+        else:
+            where_sql = " WHERE (p.title LIKE %s ESCAPE '\\\\' OR p.content LIKE %s ESCAPE '\\\\')"
+            params.extend([like_val, like_val])
 
     total_row = query_one(
-        f"SELECT COUNT(*) AS cnt FROM posts p{where_sql}",
+        f"SELECT COUNT(*) AS cnt FROM posts p LEFT JOIN users u ON p.user_id = u.user_id{where_sql}",
         tuple(params),
     ) or {}
     total = int(total_row.get("cnt") or 0)
@@ -68,7 +90,6 @@ def list_posts(
             p.view_count,
             p.created_at,
             p.updated_at,
-            COALESCE(u.login_id, '') AS login_id,
             COALESCE(u.nickname, u.login_id, '') AS author
         FROM posts p
         LEFT JOIN users u ON p.user_id = u.user_id
@@ -88,7 +109,6 @@ def list_posts(
                 "id": int(row["post_id"]),
                 "post_id": int(row["post_id"]),
                 "user_id": int(row["user_id"]),
-                "login_id": row.get("login_id") or "",
                 "title": row.get("title") or "",
                 "content": row.get("content") or "",
                 "image_path": row.get("image_path") or "",
@@ -131,7 +151,6 @@ def get_post(post_id: int):
             p.view_count,
             p.created_at,
             p.updated_at,
-            COALESCE(u.login_id, '') AS login_id,
             COALESCE(u.nickname, u.login_id, '') AS author
         FROM posts p
         LEFT JOIN users u ON p.user_id = u.user_id
@@ -187,8 +206,7 @@ def create_post(body: PostCreateRequest, request: Request):
 
     title = (body.title or "").strip()
     content = (body.content or "").strip()
-    raw_image = (body.image_path or "").strip()
-    image_path = raw_image or None
+    image_path = _validate_post_image_path(body.image_path or "")
 
     if not title or len(title) > 255:
         raise HTTPException(
@@ -199,11 +217,6 @@ def create_post(body: PostCreateRequest, request: Request):
         raise HTTPException(
             status_code=422,
             detail="내용은 1자 이상 20000자 이하로 입력해 주세요.",
-        )
-    if image_path and len(image_path) > 2048:
-        raise HTTPException(
-            status_code=422,
-            detail="이미지 경로는 2048자 이하로 입력해 주세요.",
         )
 
     with get_db_connection() as conn:
@@ -254,8 +267,7 @@ def update_post(post_id: int, body: PostUpdateRequest, request: Request):
 
     title = (body.title or "").strip()
     content = (body.content or "").strip()
-    raw_image = (body.image_path or "").strip()
-    image_path = raw_image or None
+    image_path = _validate_post_image_path(body.image_path or "")
 
     if not title or len(title) > 255:
         raise HTTPException(
@@ -266,11 +278,6 @@ def update_post(post_id: int, body: PostUpdateRequest, request: Request):
         raise HTTPException(
             status_code=422,
             detail="내용은 1자 이상 20000자 이하로 입력해 주세요.",
-        )
-    if image_path and len(image_path) > 2048:
-        raise HTTPException(
-            status_code=422,
-            detail="이미지 경로는 2048자 이하로 입력해 주세요.",
         )
 
     with get_db_connection() as conn:
@@ -316,7 +323,8 @@ def delete_post(post_id: int, request: Request):
     if existing is None:
         raise HTTPException(status_code=404, detail="해당 게시글을 찾을 수 없습니다.")
 
-    if int(existing["user_id"]) != user_id:
+    is_admin = str(user.get("role") or "").strip().lower() == "admin"
+    if int(existing["user_id"]) != user_id and not is_admin:
         raise HTTPException(status_code=403, detail="본인이 작성한 게시글만 삭제할 수 있습니다.")
 
     with get_db_connection() as conn:

@@ -186,7 +186,10 @@ function loadMoviePoster(posterEl, movieId, title) {
     form.removeAttribute('data-form');
 
     const inputs = form.querySelectorAll('input');
-    const [idInput, nameInput, emailInput, nickInput, pwInput, pwConfirmInput] = inputs;
+    const [idInput, nameInput, emailInput, nickInput] = inputs;
+    const currentPwInput = form.querySelector('input[name="current_password"]');
+    const pwInput = form.querySelector('input[name="new_password"]') || inputs[4];
+    const pwConfirmInput = form.querySelector('input[name="new_password_confirm"]') || inputs[5];
     const submitBtn = form.querySelector('button.btn');
 
     let statusEl = form.querySelector('[data-account-status]');
@@ -222,6 +225,7 @@ function loadMoviePoster(posterEl, movieId, title) {
     if (nameInput) nameInput.value = p.name || '';
     if (emailInput) emailInput.value = p.email || '';
     if (nickInput) nickInput.value = p.nickname || '';
+    if (currentPwInput) currentPwInput.value = '';
     if (pwInput) pwInput.value = '';
     if (pwConfirmInput) pwConfirmInput.value = '';
 
@@ -232,6 +236,7 @@ function loadMoviePoster(posterEl, movieId, title) {
       const nameVal = (nameInput ? nameInput.value : '').trim();
       const emailVal = (emailInput ? emailInput.value : '').trim();
       const nickVal = (nickInput ? nickInput.value : '').trim();
+      const currentPw = currentPwInput ? currentPwInput.value : '';
       const newPw = pwInput ? pwInput.value : '';
       const confirmPw = pwConfirmInput ? pwConfirmInput.value : '';
 
@@ -240,6 +245,10 @@ function loadMoviePoster(posterEl, movieId, title) {
         return;
       }
       if (newPw || confirmPw) {
+        if (!currentPw) {
+          statusEl.textContent = '비밀번호를 변경하려면 현재 비밀번호를 입력해 주세요.';
+          return;
+        }
         if (newPw !== confirmPw) {
           statusEl.textContent = '새 비밀번호와 비밀번호 확인이 일치하지 않습니다.';
           return;
@@ -252,6 +261,7 @@ function loadMoviePoster(posterEl, movieId, title) {
         nickname: nickVal,
       };
       if (newPw) {
+        payload.current_password = currentPw;
         payload.new_password = newPw;
       }
 
@@ -267,6 +277,7 @@ function loadMoviePoster(posterEl, movieId, title) {
           statusEl.textContent = res.data.detail || '계정 정보 수정에 실패했습니다.';
           return;
         }
+        if (currentPwInput) currentPwInput.value = '';
         if (pwInput) pwInput.value = '';
         if (pwConfirmInput) pwConfirmInput.value = '';
         statusEl.textContent = '계정 정보가 성공적으로 수정되었습니다.';
@@ -391,6 +402,7 @@ function buildRemovableMovieCard(item, deleteUrlPrefix, emptyTarget, emptyText) 
     const grid = rightCol ? rightCol.querySelector('.grid.people-list') : null;
     if (!rightCol || !grid) return;
 
+    grid.setAttribute('data-backend-owned', '1');
     grid.querySelectorAll(':scope > :not([data-review-only])').forEach((el) => el.remove());
 
     const res = await apiJson('/api/mypage/favorite-people', { method: 'GET' });
@@ -432,7 +444,7 @@ function buildRemovableMovieCard(item, deleteUrlPrefix, emptyTarget, emptyText) 
       panel.setAttribute('data-mypage-dynamic', '1');
       panel.innerHTML = `
         <div class="person">
-          <div class="avatar person-avatar" data-profile-id="${escHtml(rawId)}" data-profile-url="">
+          <div class="avatar person-avatar" data-kmrd-person-id="${escHtml(rawId)}" data-profile-url="">
             <span class="profile-placeholder">
               <svg aria-hidden="true" viewBox="0 0 32 32"><circle cx="16" cy="10" fill="currentColor" r="6"></circle><path d="M4 30v-4a12 12 0 0 1 24 0v4z" fill="currentColor"></path></svg>
               <span>준비중</span>
@@ -625,24 +637,9 @@ function buildRemovableMovieCard(item, deleteUrlPrefix, emptyTarget, emptyText) 
           }
       grid.appendChild(panel);
 
-          // 인물 프로필 사진 조회 (/api/catalog/person-profile -> /api/images/proxy)
+          // 영화 포스터 조회 (/api/catalog/artwork -> /api/images/proxy)
           if (rawId) {
-            const avatarEl = panel.querySelector('.person-avatar');
-            apiJson(`/api/catalog/person-profile?person_id=${encodeURIComponent(rawId)}`, { method: 'GET' })
-              .then((pRes) => {
-                const profileUrl = pRes.ok && pRes.data ? pRes.data.profile_url : '';
-                if (profileUrl && avatarEl && avatarEl.isConnected) {
-                  const img = document.createElement('img');
-                  img.alt = item.name || '인물 프로필';
-                  img.onload = () => {
-                    avatarEl.innerHTML = '';
-                    avatarEl.classList.add('has-photo');
-                    avatarEl.appendChild(img);
-                  };
-                  img.src = `/api/images/proxy?url=${encodeURIComponent(profileUrl)}`;
-                }
-              })
-              .catch(() => {});
+            loadMoviePoster(panel.querySelector('.poster'), rawId, item.title);
           }
         });
       } catch {
@@ -712,7 +709,7 @@ function buildRemovableMovieCard(item, deleteUrlPrefix, emptyTarget, emptyText) 
           panel.setAttribute('data-mypage-dynamic', '1');
           panel.innerHTML = `
             <div class="person">
-              <div class="avatar person-avatar" data-profile-id="${escHtml(rawId)}" data-profile-url="">
+              <div class="avatar person-avatar" data-kmrd-person-id="${escHtml(rawId)}" data-profile-url="">
                 <span class="profile-placeholder">
                   <svg aria-hidden="true" viewBox="0 0 32 32"><circle cx="16" cy="10" fill="currentColor" r="6"></circle><path d="M4 30v-4a12 12 0 0 1 24 0v4z" fill="currentColor"></path></svg>
                   <span>준비중</span>

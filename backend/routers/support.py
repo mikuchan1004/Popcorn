@@ -63,7 +63,6 @@ def list_notices(
             n.view_count,
             n.created_at,
             n.updated_at,
-            COALESCE(u.login_id, '') AS login_id,
             COALESCE(u.nickname, u.login_id, '') AS author
         FROM notices n
         LEFT JOIN users u ON n.user_id = u.user_id
@@ -83,7 +82,6 @@ def list_notices(
                 "id": int(row["notice_id"]),
                 "notice_id": int(row["notice_id"]),
                 "user_id": int(row["user_id"]),
-                "login_id": row.get("login_id") or "",
                 "title": row.get("title") or "",
                 "content": row.get("content") or "",
                 "author": row.get("author") or "",
@@ -162,9 +160,20 @@ def list_faq(
     }
 
 @router.get("/inquiries", summary="내 문의 내역")
-def list_inquiries(request: Request):
+def list_inquiries(
+    request: Request,
+    page: int = Query(default=1, ge=1),
+    size: int = Query(default=50, ge=1, le=100),
+):
     user = get_current_user(request)
     user_id = int(user["user_id"])
+
+    total_row = query_one(
+        "SELECT COUNT(*) AS cnt FROM inquiries WHERE user_id = %s",
+        (user_id,),
+    ) or {}
+    total = int(total_row.get("cnt") or 0)
+    offset = (page - 1) * size
 
     rows = query_all(
         """
@@ -184,8 +193,9 @@ def list_inquiries(request: Request):
         LEFT JOIN inquiry_status s ON i.inquiry_status_id = s.inquiry_status_id
         WHERE i.user_id = %s
         ORDER BY i.created_at DESC, i.inquiry_id DESC
+        LIMIT %s OFFSET %s
         """,
-        (user_id,),
+        (user_id, size, offset),
     )
 
     items = []
@@ -217,7 +227,7 @@ def list_inquiries(request: Request):
             }
         )
 
-    return {"items": items, "total": len(items)}
+    return {"items": items, "total": total, "page": page, "size": size}
 
 @router.post("/inquiries", summary="1:1 문의 등록")
 def create_inquiry(body: InquiryRequest, request: Request):

@@ -13,13 +13,14 @@ from pathlib import Path
 from typing import Optional
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlparse
-from urllib.request import Request as UrlRequest, urlopen
+from urllib.request import HTTPRedirectHandler, Request as UrlRequest, build_opener
 
 from fastapi import APIRouter, HTTPException, Query, Request
 from fastapi.responses import Response
 from pydantic import BaseModel
 
 from backend.config import BASE_DIR
+from backend.db import query_one
 
 router = APIRouter(prefix="/api/images", tags=["08. 이미지 중계 (Images)"])
 
@@ -33,6 +34,14 @@ ALLOWED_IMAGE_HOSTS = {
     "images.imdb.com",
     "i.ytimg.com",
     "img.youtube.com",
+    "upload.wikimedia.org",
+}
+ALLOWED_PROXY_CONTENT_TYPES = {
+    "image/jpeg",
+    "image/jpg",
+    "image/png",
+    "image/webp",
+    "image/gif",
 }
 MAX_IMAGE_BYTES = 5 * 1024 * 1024  # 5MB
 FETCH_TIMEOUT_SEC = 8
@@ -47,7 +56,21 @@ def _validate_image_url(raw_url: str) -> str:
             status_code=400,
             detail="허용되지 않은 이미지 주소입니다.",
         )
+    if parsed.port not in (None, 80, 443):
+        raise HTTPException(
+            status_code=400,
+            detail="허용되지 않은 이미지 포트입니다.",
+        )
     return cleaned
+
+
+class _SafeRedirectHandler(HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        _validate_image_url(newurl)
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
+_SAFE_OPENER = build_opener(_SafeRedirectHandler())
 
 
 @router.get("/proxy", summary="외부 포스터·프로필 이미지 중계")
@@ -57,21 +80,26 @@ def proxy_image(url: str = Query(..., description="허용된 외부 이미지 UR
         target_url,
         headers={
             "User-Agent": "POPCORN-Image-Proxy/1.0",
-            "Accept": "image/*,*/*;q=0.8",
+            "Accept": "image/jpeg,image/png,image/webp,image/gif,*/*;q=0.5",
         },
     )
     try:
-        with urlopen(req, timeout=FETCH_TIMEOUT_SEC) as resp:
+        with _SAFE_OPENER.open(req, timeout=FETCH_TIMEOUT_SEC) as resp:
             content_type = (resp.headers.get("Content-Type") or "").split(";", 1)[0].strip().lower()
-            if not content_type.startswith("image/"):
-                raise HTTPException(status_code=502, detail="이미지 응답이 아닙니다.")
+            if content_type not in ALLOWED_PROXY_CONTENT_TYPES:
+                raise HTTPException(status_code=502, detail="지원되는 이미지 형식이 아닙니다.")
             data = resp.read(MAX_IMAGE_BYTES + 1)
             if len(data) > MAX_IMAGE_BYTES:
                 raise HTTPException(status_code=413, detail="이미지 크기가 너무 큽니다.")
+            if not _detect_image_ext(data):
+                raise HTTPException(status_code=502, detail="유효한 이미지 데이터가 아닙니다.")
             return Response(
                 content=data,
                 media_type=content_type,
-                headers={"Cache-Control": "public, max-age=86400"},
+                headers={
+                    "Cache-Control": "public, max-age=86400",
+                    "X-Content-Type-Options": "nosniff",
+                },
             )
     except HTTPException:
         raise
@@ -107,6 +135,9 @@ def _detect_image_ext(raw: bytes) -> str:
 
 def _decode_and_validate_image(data_url: str) -> tuple[bytes, str]:
     text = (data_url or "").strip()
+    max_text_len = ((MAX_IMAGE_BYTES * 4) // 3) + 2048
+    if len(text) > max_text_len:
+        raise HTTPException(status_code=413, detail="이미지 크기는 5MB 이하여야 합니다.")
     match = DATA_URL_RE.fullmatch(text)
     if not match:
         raise HTTPException(
@@ -121,7 +152,9 @@ def _decode_and_validate_image(data_url: str) -> tuple[bytes, str]:
         raw = base64.b64decode(b64_part, validate=True)
     except (binascii.Error, ValueError):
         raise HTTPException(status_code=400, detail="올바른 이미지 데이터가 아닙니다.")
-    if not raw or len(raw) > MAX_IMAGE_BYTES:
+    if not raw:
+        raise HTTPException(status_code=400, detail="빈 이미지 파일입니다.")
+    if len(raw) > MAX_IMAGE_BYTES:
         raise HTTPException(status_code=413, detail="이미지 크기는 5MB 이하여야 합니다.")
     ext = _detect_image_ext(raw)
     if not ext:
@@ -141,6 +174,8 @@ def upload_image(body: ImageUploadRequest, request: Request):
         if body.movie_id is None or int(body.movie_id) < 1:
             raise HTTPException(status_code=422, detail="포스터를 연결할 영화 ID(movie_id)가 필요합니다.")
         movie_id = int(body.movie_id)
+        if query_one("SELECT movie_id FROM movies WHERE movie_id = %s", (movie_id,)) is None:
+            raise HTTPException(status_code=404, detail="포스터를 연결할 영화를 찾을 수 없습니다.")
     elif purpose == "post":
         get_current_user(request)
         movie_id = None

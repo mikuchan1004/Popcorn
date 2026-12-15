@@ -70,19 +70,26 @@
     const params = new URLSearchParams(location.search);
     let currentPage = Math.max(1, parseInt(params.get('page') || '1', 10) || 1);
     let currentQuery = (params.get('q') || '').trim();
+    let currentField = (params.get('field') || '').trim().toLowerCase() === 'author' ? 'author' : 'title';
     const pageSize = 10;
 
     let searchInput = null;
+    let searchSelect = null;
     if (searchForm) {
       searchForm.setAttribute('data-backend-owned', '1');
       searchForm.removeAttribute('data-form');
       searchInput = searchForm.querySelector('input');
+      searchSelect = searchForm.querySelector('select');
       if (searchInput) searchInput.value = currentQuery;
+      if (searchSelect) {
+        searchSelect.value = currentField === 'author' ? '작성자' : '제목';
+      }
 
       searchForm.addEventListener('submit', (e) => {
         e.preventDefault();
         e.stopImmediatePropagation();
         currentQuery = (searchInput ? searchInput.value : '').trim();
+        currentField = (searchSelect && searchSelect.value === '작성자') ? 'author' : 'title';
         currentPage = 1;
         loadPosts();
       });
@@ -136,7 +143,10 @@
         page: String(currentPage),
         size: String(pageSize),
       });
-      if (currentQuery) qs.set('q', currentQuery);
+      if (currentQuery) {
+        qs.set('q', currentQuery);
+        qs.set('field', currentField);
+      }
 
       try {
         const res = await apiJson(`/api/board/posts?${qs.toString()}`, { method: 'GET' });
@@ -456,8 +466,8 @@
         location.href = createdId
           ? `post-detail.html?id=${encodeURIComponent(String(createdId))}`
           : 'board.html';
-      } catch {
-        showFormNotice(form, '서버 통신 중 오류가 발생했습니다.');
+      } catch (err) {
+        showFormNotice(form, (err && err.message) || '서버 통신 중 오류가 발생했습니다.');
       } finally {
         if (submitBtn) submitBtn.disabled = false;
       }
@@ -561,8 +571,8 @@
         }
         notify('게시글이 수정되었습니다.');
         location.href = `post-detail.html?id=${encodeURIComponent(String(postId))}`;
-      } catch {
-        showFormNotice(form, '서버 통신 중 오류가 발생했습니다.');
+      } catch (err) {
+        showFormNotice(form, (err && err.message) || '서버 통신 중 오류가 발생했습니다.');
       } finally {
         if (submitBtn) submitBtn.disabled = false;
       }

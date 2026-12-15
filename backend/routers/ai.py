@@ -9,8 +9,8 @@ import re
 from typing import Any, Dict, List, Optional
 
 import pymysql
-from fastapi import APIRouter, HTTPException, Request
-from pydantic import BaseModel
+from fastapi import APIRouter, HTTPException, Query, Request
+from pydantic import BaseModel, Field
 
 from backend.db import get_db_connection, query_all, query_one
 
@@ -36,8 +36,8 @@ GENRE_KEYWORDS: Dict[str, List[str]] = {
 
 
 class RecommendRequest(BaseModel):
-    prompt: str = ""
-    limit: int = RECOMMEND_LIMIT
+    prompt: str = Field(default="", max_length=500)
+    limit: int = Field(default=RECOMMEND_LIMIT, ge=1, le=20)
 
 
 def _get_optional_session_user(request: Request) -> Optional[Dict[str, Any]]:
@@ -191,6 +191,7 @@ def recommend(body: RecommendRequest, request: Request):
             tuple([MIN_RATING_COUNT] + params + [limit]),
         )
 
+    matched_count = len(rows)
     if len(rows) < limit:
         existing_ids = {int(r["movie_id"]) for r in rows}
         need = limit - len(rows)
@@ -272,17 +273,11 @@ def recommend(body: RecommendRequest, request: Request):
             }
         )
 
-    session_user = _get_optional_session_user(request)
-    saved_count = 0
-    if session_user and movie_ids:
-        saved_count = _save_recommended_movies(int(session_user["user_id"]), movie_ids)
-
     genre_desc = f"({', '.join(matched_genres)} 중심) " if matched_genres else ""
-    reply = (
-        f"'{prompt}' 요청에 맞춰 {genre_desc}추천 영화 {len(items)}편을 골랐어요."
-        if items
-        else f"'{prompt}' 조건에 맞는 영화를 찾지 못해 인기 영화를 안내해 드려요."
-    )
+    if matched_count > 0:
+        reply = f"'{prompt}' 요청에 맞춰 {genre_desc}추천 영화 {len(items)}편을 골랐어요."
+    else:
+        reply = f"'{prompt}' 조건에 맞는 영화를 찾지 못해 인기 영화 {len(items)}편을 안내해 드려요."
     session_user = _get_optional_session_user(request)
     saved_count = 0
     chat_id = None
@@ -302,12 +297,13 @@ def recommend(body: RecommendRequest, request: Request):
     }
 
 @router.get("/history", summary="내 AI 추천 영화 이력 조회")
-def recommendation_history(request: Request, limit: int = 20):
+@router.get("/history", summary="내가 추천받은 영화 목록 조회")
+def recommendation_history(request: Request, limit: int = Query(default=20, ge=1, le=100)):
     from backend.routers.auth import get_current_user
 
     user = get_current_user(request)
     user_id = int(user["user_id"])
-    safe_limit = max(1, min(int(limit or 20), 100))
+    safe_limit = int(limit)
 
     rows = query_all(
         """
@@ -369,12 +365,12 @@ def recommendation_history(request: Request, limit: int = 20):
     }
 
 @router.get("/chats", summary="내 AI 채팅 내역 조회")
-def list_chat_history(request: Request, limit: int = 20):
+def list_chat_history(request: Request, limit: int = Query(default=20, ge=1, le=50)):
     from backend.routers.auth import get_current_user
 
     user = get_current_user(request)
     user_id = int(user["user_id"])
-    safe_limit = max(1, min(int(limit or 20), 50))
+    safe_limit = int(limit)
 
     rows = query_all(
         """

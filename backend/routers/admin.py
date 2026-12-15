@@ -226,14 +226,17 @@ def admin_inquiries(
     params = []
 
     if status_key and status_key not in ("all", "전체"):
-        mapped_status_id = INQUIRY_STATUS_FILTER_MAP.get(status_key)
-        if mapped_status_id is None:
-            raise HTTPException(
-                status_code=422,
-                detail="지원하지 않는 문의 상태 필터입니다.",
-            )
-        conditions.append("i.inquiry_status_id = %s")
-        params.append(mapped_status_id)
+        if status_key == "pending":
+            conditions.append("i.inquiry_status_id <> 2 AND (i.answer IS NULL OR TRIM(i.answer) = '')")
+        else:
+            mapped_status_id = INQUIRY_STATUS_FILTER_MAP.get(status_key)
+            if mapped_status_id is None:
+                raise HTTPException(
+                    status_code=422,
+                    detail="지원하지 않는 문의 상태 필터입니다.",
+                )
+            conditions.append("i.inquiry_status_id = %s")
+            params.append(mapped_status_id)
 
     if keyword:
         escaped = (
@@ -542,52 +545,72 @@ def update_user_status(user_id: int, body: UserStatusUpdateRequest, request: Req
             detail="지원하지 않는 회원 관리 액션입니다.",
         )
 
-    target = query_one(
-        """
-        SELECT user_id, login_id, role, user_status_id, warning_count
-        FROM users
-        WHERE user_id = %s
-        """,
-        (user_id,),
-    )
-    if target is None:
-        raise HTTPException(
-            status_code=404,
-            detail="해당 회원을 찾을 수 없습니다.",
-        )
-
-    if action in ("suspend", "demote_member") and actor_id == user_id:
+    if action in ("suspend", "demote_member", "warn") and actor_id == user_id:
         raise HTTPException(
             status_code=400,
-            detail="자기 자신의 계정을 정지하거나 관리자 권한을 해제할 수 없습니다.",
+            detail="자기 자신의 계정에 경고·정지·권한 해제를 적용할 수 없습니다.",
         )
-
-    role = str(target.get("role") or "member").strip().lower()
-    status_id = int(target.get("user_status_id") or 1)
-    warning_count = max(0, int(target.get("warning_count") or 0))
-
-    if action == "warn":
-        warning_count += 1
-        if warning_count >= 10:
-            status_id = 3
-        elif status_id != 3:
-            status_id = 2
-    elif action == "unwarn":
-        warning_count = max(0, warning_count - 1)
-        if warning_count == 0 and status_id == 2:
-            status_id = 1
-    elif action == "suspend":
-        status_id = 3
-    elif action == "unsuspend":
-        status_id = 2 if warning_count > 0 else 1
-    elif action == "promote_admin":
-        role = "admin"
-    elif action == "demote_member":
-        role = "member"
 
     with get_db_connection() as conn:
         try:
             with conn.cursor() as cursor:
+                cursor.execute(
+                    """
+                    SELECT user_id, login_id, role, user_status_id, warning_count
+                    FROM users
+                    WHERE user_id = %s
+                    FOR UPDATE
+                    """,
+                    (user_id,),
+                )
+                target = cursor.fetchone()
+                if target is None:
+                    raise HTTPException(
+                        status_code=404,
+                        detail="해당 회원을 찾을 수 없습니다.",
+                    )
+
+                role = str(target.get("role") or "member").strip().lower()
+                status_id = int(target.get("user_status_id") or 1)
+                warning_count = max(0, int(target.get("warning_count") or 0))
+                was_active_admin = role == "admin" and status_id != 3
+
+                if action == "warn":
+                    warning_count += 1
+                    if warning_count >= 10:
+                        status_id = 3
+                    elif status_id != 3:
+                        status_id = 2
+                elif action == "unwarn":
+                    warning_count = max(0, warning_count - 1)
+                    if warning_count == 0 and status_id == 2:
+                        status_id = 1
+                elif action == "suspend":
+                    status_id = 3
+                elif action == "unsuspend":
+                    status_id = 2 if warning_count > 0 else 1
+                elif action == "promote_admin":
+                    role = "admin"
+                elif action == "demote_member":
+                    role = "member"
+
+                will_be_active_admin = role == "admin" and status_id != 3
+                if was_active_admin and not will_be_active_admin:
+                    cursor.execute(
+                        """
+                        SELECT COUNT(*) AS cnt
+                        FROM users
+                        WHERE LOWER(role) = 'admin' AND user_status_id != 3 AND user_id != %s
+                        """,
+                        (user_id,),
+                    )
+                    other_admins = int((cursor.fetchone() or {}).get("cnt") or 0)
+                    if other_admins < 1:
+                        raise HTTPException(
+                            status_code=400,
+                            detail="마지막 활성 관리자 계정은 정지하거나 권한을 해제할 수 없습니다.",
+                        )
+
                 cursor.execute(
                     """
                     UPDATE users
@@ -600,6 +623,9 @@ def update_user_status(user_id: int, body: UserStatusUpdateRequest, request: Req
                     (role, status_id, warning_count, user_id),
                 )
             conn.commit()
+        except HTTPException:
+            conn.rollback()
+            raise
         except Exception:
             conn.rollback()
             raise
@@ -872,8 +898,14 @@ def _parse_movie_year(raw_year: Optional[str], raw_date: Optional[str]) -> Optio
 
 def _sync_movie_genres_and_countries(cursor, movie_id: int, genres_list: list[str], countries_list: list[str]) -> None:
     cursor.execute("DELETE FROM movie_genres WHERE movie_id = %s", (movie_id,))
-    for g_name in genres_list:
-        g_name = g_name[:50]
+    seen_genre_names: set[str] = set()
+    seen_genre_ids: set[int] = set()
+    for raw_g in genres_list:
+        g_name = raw_g[:50].strip()
+        g_key = g_name.lower()
+        if not g_name or g_key in seen_genre_names:
+            continue
+        seen_genre_names.add(g_key)
         cursor.execute("SELECT genre_id FROM genres WHERE genre_name = %s", (g_name,))
         g_row = cursor.fetchone()
         if g_row:
@@ -881,16 +913,25 @@ def _sync_movie_genres_and_countries(cursor, movie_id: int, genres_list: list[st
         else:
             cursor.execute("INSERT INTO genres (genre_name) VALUES (%s)", (g_name,))
             genre_id = int(cursor.lastrowid)
+        if genre_id in seen_genre_ids:
+            continue
+        seen_genre_ids.add(genre_id)
         cursor.execute(
             "INSERT INTO movie_genres (movie_id, genre_id) VALUES (%s, %s)",
             (movie_id, genre_id),
         )
 
     cursor.execute("DELETE FROM movie_countries WHERE movie_id = %s", (movie_id,))
-    for c_name in countries_list:
+    seen_countries: set[str] = set()
+    for raw_c in countries_list:
+        c_name = raw_c[:100].strip()
+        c_key = c_name.lower()
+        if not c_name or c_key in seen_countries:
+            continue
+        seen_countries.add(c_key)
         cursor.execute(
             "INSERT INTO movie_countries (movie_id, country) VALUES (%s, %s)",
-            (movie_id, c_name[:100]),
+            (movie_id, c_name),
         )
 
 
@@ -944,6 +985,7 @@ def create_admin_movie(body: AdminMovieRequest, request: Request):
         raise HTTPException(status_code=422, detail="영화 제목(한국)은 1자 이상 255자 이하로 입력해 주세요.")
 
     title_eng = (body.original_title or "").strip()[:255] or None
+    release_date_val = _parse_release_date(body.release_date)
     year_val = _parse_movie_year(body.year, body.release_date)
     grade = (body.grade or "").strip()[:50] or "UNKNOWN"
     genres_list = _split_csv_or_slash(body.genres)
@@ -959,13 +1001,19 @@ def create_admin_movie(body: AdminMovieRequest, request: Request):
                     INSERT INTO movies (movie_id, title, title_eng, year, release_date, grade, rating_country)
                     VALUES (%s, %s, %s, %s, %s, %s, %s)
                     """,
-                    (next_id, title, title_eng, year_val, _parse_release_date(body.release_date), grade, "KR"),
+                    (next_id, title, title_eng, year_val, release_date_val, grade, "KR"),
                 )
                 _sync_movie_genres_and_countries(cursor, next_id, genres_list, countries_list)
             conn.commit()
         except Exception:
             conn.rollback()
             raise
+
+    try:
+        from backend.routers import catalog
+        catalog.invalidate_home_cache()
+    except Exception:
+        pass
 
     return {
         "ok": True,
@@ -990,6 +1038,7 @@ def update_admin_movie(movie_id: int, body: AdminMovieRequest, request: Request)
         raise HTTPException(status_code=422, detail="영화 제목(한국)은 1자 이상 255자 이하로 입력해 주세요.")
 
     title_eng = (body.original_title or "").strip()[:255] or None
+    release_date_val = _parse_release_date(body.release_date)
     year_val = _parse_movie_year(body.year, body.release_date)
     grade = (body.grade or "").strip()[:50] or "UNKNOWN"
     genres_list = _split_csv_or_slash(body.genres)
@@ -1004,13 +1053,19 @@ def update_admin_movie(movie_id: int, body: AdminMovieRequest, request: Request)
                     SET title = %s, title_eng = %s, year = %s, release_date = %s, grade = %s
                     WHERE movie_id = %s
                     """,
-                    (title, title_eng, year_val, _parse_release_date(body.release_date), grade, movie_id),
+                    (title, title_eng, year_val, release_date_val, grade, movie_id),
                 )
                 _sync_movie_genres_and_countries(cursor, movie_id, genres_list, countries_list)
             conn.commit()
         except Exception:
             conn.rollback()
             raise
+
+    try:
+        from backend.routers import catalog
+        catalog.invalidate_home_cache()
+    except Exception:
+        pass
 
     return {
         "ok": True,
@@ -1060,6 +1115,7 @@ def delete_admin_movie(movie_id: int, request: Request):
     try:
         from backend.routers import catalog
         catalog._artwork_cache.pop(str(movie_id), None)
+        catalog.invalidate_home_cache()
     except Exception:
         pass
 

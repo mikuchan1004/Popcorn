@@ -7,6 +7,7 @@
 """
 import json
 import re
+import threading
 import time
 from pathlib import Path
 from typing import Any, Dict, List, Optional
@@ -37,6 +38,25 @@ PREFERRED_HOME_GENRES = [
 ]
 
 _home_cache: Dict[str, Any] = {"expires_at": 0.0, "data": None}
+_home_cache_lock = threading.Lock()
+MAX_MEMORY_CACHE_SIZE = 2000
+
+
+def invalidate_home_cache() -> None:
+    """영화 추가·수정·삭제 시 홈 화면 캐시를 즉시 만료시킵니다."""
+    with _home_cache_lock:
+        _home_cache["expires_at"] = 0.0
+        _home_cache["data"] = None
+
+
+def _set_bounded_cache(cache: Dict[str, Dict[str, Any]], key: str, value: Dict[str, Any], max_size: int = MAX_MEMORY_CACHE_SIZE) -> None:
+    """메모리 캐시가 무한정 커지지 않도록 상한을 유지합니다."""
+    if key in cache:
+        cache.pop(key, None)
+    while len(cache) >= max_size:
+        oldest_key = next(iter(cache))
+        cache.pop(oldest_key, None)
+    cache[key] = value
 
 
 def _fetch_movie_meta(movie_ids: List[int]) -> tuple[Dict[int, List[str]], Dict[int, List[str]]]:
@@ -195,13 +215,13 @@ def catalog_home():
     source='KMRD', movie_count, top[], genres[], sections[{genre, movies[]}]
     """
     now = time.monotonic()
-    if _home_cache["data"] is not None and now < _home_cache["expires_at"]:
-        return _home_cache["data"]
-
-    data = _load_home_data()
-    _home_cache["data"] = data
-    _home_cache["expires_at"] = now + HOME_CACHE_TTL_SECONDS
-    return data
+    with _home_cache_lock:
+        if _home_cache["data"] is not None and now < _home_cache["expires_at"]:
+            return _home_cache["data"]
+        data = _load_home_data()
+        _home_cache["data"] = data
+        _home_cache["expires_at"] = time.monotonic() + HOME_CACHE_TTL_SECONDS
+        return data
 
 
 # ==================================================
@@ -252,8 +272,8 @@ def search_movies(
         )
         where_params.extend([search_word, search_word])
 
-    # 단일 장르가 입력된 경우에만 EXISTS 장르 필터 조건 추가
-    for genre_name in genre_list:
+    # 단일/복수 장르 필터 조건 추가 (최대 10개)
+    for genre_name in genre_list[:10]:
         conditions.append(
             """
             EXISTS (
@@ -410,57 +430,61 @@ def search_people(
 
     # 검색어 앞뒤 공백 제거
     keyword = keyword.strip()
-
-    # LIKE 특수문자를 일반 문자로 처리
-    keyword = (
-        keyword.replace("!", "!!")
-               .replace("%", "!%")
-               .replace("_", "!_")
-    )
-
-    # 부분 일치 검색 조건 생성
-    search_word = f"%{keyword}%"
-
-    # 페이지 시작 위치 계산
     offset = (page - 1) * size
 
-    # 인물 이름 검색 SQL
-    sql = """
-        SELECT
-            people_id,
-            korean,
-            original
-        FROM people
-        WHERE korean LIKE %s ESCAPE '!'
-           OR original LIKE %s ESCAPE '!'
-        ORDER BY korean ASC, people_id ASC
-        LIMIT %s OFFSET %s
-    """
-
-    # SQL에 전달할 값
-    params = (
-        search_word,
-        search_word,
-        size,
-        offset
-    )
+    if keyword:
+        escaped_keyword = (
+            keyword.replace("!", "!!")
+                   .replace("%", "!%")
+                   .replace("_", "!_")
+        )
+        search_word = f"%{escaped_keyword}%"
+        sql = """
+            SELECT
+                people_id,
+                korean,
+                original
+            FROM people
+            WHERE korean LIKE %s ESCAPE '!'
+               OR original LIKE %s ESCAPE '!'
+            ORDER BY korean ASC, people_id ASC
+            LIMIT %s OFFSET %s
+        """
+        params = (
+            search_word,
+            search_word,
+            size,
+            offset,
+        )
+    else:
+        sql = """
+            SELECT
+                people_id,
+                korean,
+                original
+            FROM people
+            ORDER BY korean ASC, people_id ASC
+            LIMIT %s OFFSET %s
+        """
+        params = (
+            size,
+            offset,
+        )
 
     # 데이터베이스에서 인물 조회
     people = query_all(sql, params)
 
     # 전체 인물 검색 결과 개수 조회
-    count_sql = """
-        SELECT COUNT(*) AS total
-        FROM people
-        WHERE korean LIKE %s ESCAPE '!'
-           OR original LIKE %s ESCAPE '!'
-    """
-
-    # 전체 검색 결과 조회
-    count_row = query_one(
-        count_sql,
-        (search_word, search_word)
-    )
+    if keyword:
+        count_sql = """
+            SELECT COUNT(*) AS total
+            FROM people
+            WHERE korean LIKE %s ESCAPE '!'
+               OR original LIKE %s ESCAPE '!'
+        """
+        count_row = query_one(count_sql, (search_word, search_word))
+    else:
+        count_row = query_one("SELECT COUNT(*) AS total FROM people")
 
     # 전체 검색 결과 개수
     total = int(count_row["total"])
@@ -616,7 +640,7 @@ def _classify_casting_role(role, leading):
 def get_movie_detail(movie_id: str) -> Optional[Dict[str, Any]]:
     raw_id = str(movie_id or "").strip()
 
-    if not raw_id.isdigit():
+    if not raw_id.isascii() or not raw_id.isdigit():
         raise ValueError("영화 ID는 숫자만 입력할 수 있습니다.")
 
     numeric_id = int(raw_id) 
@@ -702,7 +726,7 @@ def get_movie_detail(movie_id: str) -> Optional[Dict[str, Any]]:
     return {
         "source" : "KMRD",
         "kmrd_movie_id" : str(row["movie_id"]),
-        "title" : row.get('title') or " ",
+        "title" : row.get('title') or "",
         "original_title" : row.get('title_eng') or "",
         "year" : str(row['year']) if row.get('year') is not None else "",
         "release_date" : row["release_date"].isoformat() if hasattr(row.get("release_date"), "isoformat") else str(row.get("release_date") or ""),
@@ -737,11 +761,19 @@ def catalog_movie(
             detail="해당 ID의 영화를 찾을 수 없습니다.",
         )
 
+    movie["poster_url"] = ""
+    movie["backdrop_url"] = ""
+    movie["poster_source"] = ""
+    canonical_id = str(movie.get("kmrd_movie_id") or movie_id)
+    art_tmdb_id: Optional[int] = None
     try:
-        art = get_movie_artwork(movie_id) or {}
+        art = get_movie_artwork(canonical_id) or {}
         movie["poster_url"] = art.get("poster_url", "")
         movie["backdrop_url"] = art.get("backdrop_url", "")
         movie["poster_source"] = art.get("poster_source", "")
+        raw_tmdb_id = art.get("tmdb_id")
+        if isinstance(raw_tmdb_id, int) and raw_tmdb_id > 0:
+            art_tmdb_id = raw_tmdb_id
         if not movie.get("overview") and art.get("overview"):
             movie["overview"] = art.get("overview", "")
         if not movie.get("release_date") and art.get("release_date"):
@@ -753,8 +785,9 @@ def catalog_movie(
         pass
 
     if include_trailer:
+        movie["trailers"] = []
         try:
-            trailer_res = get_movie_trailers(movie_id) or {}
+            trailer_res = get_movie_trailers(canonical_id, tmdb_id=art_tmdb_id) or {}
             movie["trailers"] = trailer_res.get("trailers", [])
         except Exception:
             pass
@@ -780,7 +813,7 @@ def _fetch_external_json(url: str) -> Optional[Dict[str, Any]]:
     )
     try:
         with urlopen(req, timeout=EXTERNAL_MEDIA_TIMEOUT) as resp:
-            return json.loads(resp.read().decode("utf-8", errors="ignore"))
+            return json.loads(resp.read(2 * 1024 * 1024).decode("utf-8", errors="ignore"))
     except Exception:
         return None
 
@@ -1334,10 +1367,10 @@ def get_movie_artwork(movie_id: str) -> Optional[Dict[str, Any]]:
     }
     has_data = bool(result["poster_url"] or result["overview"] or result["release_date"] or result["grade"])
     ttl = ARTWORK_CACHE_TTL_SECONDS if has_data else ARTWORK_MISS_CACHE_TTL_SECONDS
-    _artwork_cache[cache_key] = {
+    _set_bounded_cache(_artwork_cache, cache_key, {
         "expires_at": now + ttl,
         "data": result,
-    }
+    })
     return result
 
 
@@ -1587,6 +1620,7 @@ def catalog_person_movies(
 # 인물 프로필 사진 조회 (STEP 15-04: TMDB 연동)
 # ==================================================
 PERSON_PROFILE_CACHE_TTL_SECONDS = 3600
+PERSON_MISS_CACHE_TTL_SECONDS = 60
 _person_profile_cache: Dict[str, Dict[str, Any]] = {}
 
 
@@ -1650,10 +1684,11 @@ def get_person_profile(person_id: str) -> Optional[Dict[str, Any]]:
         "profile_url": profile_url,
         "profile_source": "TMDB" if profile_url else "",
     }
-    _person_profile_cache[cache_key] = {
-        "expires_at": now + PERSON_PROFILE_CACHE_TTL_SECONDS,
+    ttl = PERSON_PROFILE_CACHE_TTL_SECONDS if profile_url else PERSON_MISS_CACHE_TTL_SECONDS
+    _set_bounded_cache(_person_profile_cache, cache_key, {
+        "expires_at": now + ttl,
         "data": result,
-    }
+    })
     return result
 
 @router.get("/person-profile", summary="인물 프로필 사진 조회")
@@ -1798,12 +1833,14 @@ def _search_tmdb_movie_trailers(
     original_title: str,
     year: str,
     countries: Optional[List[str]] = None,
+    tmdb_id: Optional[int] = None,
 ) -> List[Dict[str, str]]:
     if not TMDB_API_KEY:
         return []
 
-    best_item, _ = _find_best_tmdb_movie(title, original_title, year, countries=countries)
-    tmdb_id = best_item.get("id") if best_item else None
+    if not isinstance(tmdb_id, int) or tmdb_id < 1:
+        best_item, _ = _find_best_tmdb_movie(title, original_title, year, countries=countries)
+        tmdb_id = best_item.get("id") if best_item else None
     if not isinstance(tmdb_id, int) or tmdb_id < 1:
         return []
 
@@ -1903,7 +1940,11 @@ def _search_youtube_trailers(
     return items
 
 
-def get_movie_trailers(movie_id: str, failed_ids: Optional[set[str]] = None) -> Optional[Dict[str, Any]]:
+def get_movie_trailers(
+    movie_id: str,
+    failed_ids: Optional[set[str]] = None,
+    tmdb_id: Optional[int] = None,
+) -> Optional[Dict[str, Any]]:
     raw_id = str(movie_id or "").strip()
     if not raw_id.isascii() or not raw_id.isdigit():
         raise ValueError("영화 ID는 숫자만 입력할 수 있습니다.")
@@ -1932,15 +1973,15 @@ def get_movie_trailers(movie_id: str, failed_ids: Optional[set[str]] = None) -> 
         original_title = _clean_media_title(row.get("title_eng"))
         year = str(row["year"]) if row.get("year") is not None else ""
 
-        all_trailers = _search_tmdb_movie_trailers(title, original_title, year, countries=countries)
+        all_trailers = _search_tmdb_movie_trailers(title, original_title, year, countries=countries, tmdb_id=tmdb_id)
         if not all_trailers:
             all_trailers = _search_youtube_trailers(title, original_title, year, countries=countries)
 
         ttl = TRAILER_CACHE_TTL_SECONDS if all_trailers else TRAILER_MISS_CACHE_TTL_SECONDS
-        _trailer_cache[cache_key] = {
+        _set_bounded_cache(_trailer_cache, cache_key, {
             "expires_at": now + ttl,
             "trailers": all_trailers,
-        }
+        })
 
     excluded = failed_ids or set()
     filtered = [t for t in all_trailers if t["youtube_id"] not in excluded]

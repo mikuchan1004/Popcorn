@@ -7,12 +7,14 @@ OMDb / TMDB / YouTube API 키 등록 여부, 그리고 실제 DB 연결 상태�
 확인할 때 호출하는 주소입니다.
 """
 import json
+import threading
+import time
 from typing import Any, Dict, List
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlencode
 from urllib.request import Request as UrlRequest, urlopen
 
-from fastapi import APIRouter
+from fastapi import APIRouter, Request
 
 from backend.config import (
     APP_VERSION,
@@ -68,17 +70,33 @@ def _probe_json(url: str, timeout: float = 4.0) -> tuple[bool, Dict[str, Any], s
     )
     try:
         with urlopen(req, timeout=timeout) as resp:
-            data = json.loads(resp.read().decode("utf-8", errors="ignore"))
+            data = json.loads(resp.read(1024 * 1024).decode("utf-8", errors="ignore"))
             return True, data if isinstance(data, dict) else {}, ""
     except HTTPError as exc:
         return False, {}, f"HTTP {exc.code}"
-    except (URLError, TimeoutError, OSError) as exc:
-        return False, {}, str(exc)
+    except (json.JSONDecodeError, ValueError):
+        return False, {}, "응답 파싱 오류"
+    except (URLError, TimeoutError, OSError):
+        return False, {}, "연결 실패"
+
+
+_PROVIDERS_CACHE_TTL_SEC = 30.0
+_providers_cache: Dict[str, Any] = {"expires_at": 0.0, "data": None}
+_providers_lock = threading.Lock()
 
 
 @router.get("/providers/check", summary="외부 영화·영상 API 실제 연결 진단")
-def check_providers():
-    """검토 도구(test-tool.js)에서 TMDB·OMDb·YouTube 연결 상태를 진단할 때 호출합니다."""
+def check_providers(request: Request):
+    """검토 도구(test-tool.js)에서 TMDB·OMDb·YouTube 연결 상태를 진단할 때 호출합니다. (관리자 전용)"""
+    from backend.routers.admin import require_admin
+
+    require_admin(request)
+
+    now = time.time()
+    with _providers_lock:
+        if _providers_cache["data"] is not None and _providers_cache["expires_at"] > now:
+            return _providers_cache["data"]
+
     results: List[Dict[str, Any]] = []
 
     if not TMDB_API_KEY:
@@ -126,4 +144,8 @@ def check_providers():
             "detail": "" if valid else err,
         })
 
-    return {"providers": results}
+    payload = {"providers": results}
+    with _providers_lock:
+        _providers_cache["data"] = payload
+        _providers_cache["expires_at"] = time.time() + _PROVIDERS_CACHE_TTL_SEC
+    return payload

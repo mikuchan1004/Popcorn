@@ -57,11 +57,13 @@
   입력/선택 영역 | 이메일 입력. 입력값은 JS에서 읽어 서버에 전달. 실제 연동 시 name/id를 팀 API 계약에 맞춰 지정. data-review-value는 검토 모드 예시 값. 실제 DB 값이 아님.
 --><input data-review-value="popcorn@example.com" placeholder="이메일 입력" type="email" value=""/></div><div class="field"><label>닉네임</label><!-- [안내]
   입력/선택 영역 | 닉네임 입력. 입력값은 JS에서 읽어 서버에 전달. 실제 연동 시 name/id를 팀 API 계약에 맞춰 지정. data-review-value는 검토 모드 예시 값. 실제 DB 값이 아님.
---><input data-review-value="영화광" placeholder="닉네임 입력" type="text" value=""/></div><div class="field"><label>새 비밀번호</label><!-- [안내]
+--><input data-review-value="영화광" placeholder="닉네임 입력" type="text" value=""/></div><div class="field"><label>현재 비밀번호</label><!-- [안내]
+  입력/선택 영역 | 현재 비밀번호 입력. 비밀번호 변경 시 본인 확인용.
+--><input name="current_password" placeholder="비밀번호 변경 시 입력" type="password" value=""/></div><div class="field"><label>새 비밀번호</label><!-- [안내]
   입력/선택 영역 | 새 비밀번호 입력. 입력값은 JS에서 읽어 서버에 전달. 실제 연동 시 name/id를 팀 API 계약에 맞춰 지정.
---><input placeholder="새 비밀번호 입력" type="password" value=""/></div><div class="field"><label>비밀번호 확인</label><!-- [안내]
+--><input name="new_password" placeholder="새 비밀번호 입력" type="password" value=""/></div><div class="field"><label>비밀번호 확인</label><!-- [안내]
   입력/선택 영역 | 비밀번호 확인 입력. 입력값은 JS에서 읽어 서버에 전달. 실제 연동 시 name/id를 팀 API 계약에 맞춰 지정.
---><input placeholder="비밀번호 확인 입력" type="password" value=""/></div><div class="row full"><!-- [안내]
+--><input name="new_password_confirm" placeholder="비밀번호 확인 입력" type="password" value=""/></div><div class="row full"><!-- [안내]
   버튼 영역. type=button은 단독 동작, 폼 안 기본 버튼은 제출. 실제 처리 결과는 서버 응답으로 확인.
 --><button class="btn">수정하기</button><a class="btn secondary" data-nav="mypage" href="{{ asset_base }}mypage.html">돌아가기</a></div></form>
 </section>
