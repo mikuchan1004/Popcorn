@@ -5,10 +5,12 @@
 관리자 대시보드, 영화 등록/수정, 회원 관리, 문의 답변 기능을 구현하는 곳입니다.
 [주의] 실제 구현 시 반드시 로그인 세션과 관리자(admin) 권한을 먼저 검사하세요!
 """
+from pathlib import Path
 from typing import Optional
 from fastapi import APIRouter, HTTPException, Query, Request
 from pydantic import BaseModel
 
+from backend.config import BASE_DIR
 from backend.db import get_db_connection,  query_all, query_one
 from backend.routers.auth import get_current_user
 
@@ -260,6 +262,20 @@ def admin_inquiries(
     ) or {}
     total = int(total_row.get("cnt") or 0)
 
+    pending_row = query_one(
+        """
+        SELECT
+            SUM(
+                CASE
+                    WHEN inquiry_status_id <> 2 AND (answer IS NULL OR TRIM(answer) = '')
+                    THEN 1 ELSE 0
+                END
+            ) AS pending_count
+        FROM inquiries
+        """
+    ) or {}
+    pending_count = int(pending_row.get("pending_count") or 0)
+
     offset = (page_num - 1) * size_num
     rows = query_all(
         f"""
@@ -321,12 +337,81 @@ def admin_inquiries(
     return {
         "items": items,
         "total": total,
+        "pending_count": pending_count,
         "page": page_num,
         "size": size_num,
     }
 
 class InquiryAnswerRequest(BaseModel):
     answer: str
+
+
+@router.get("/inquiries/{inquiry_id}", summary="1:1 문의 단건 조회")
+def get_admin_inquiry(inquiry_id: int, request: Request):
+    require_admin(request)
+
+    if inquiry_id < 1:
+        raise HTTPException(
+            status_code=400,
+            detail="문의 ID는 1 이상의 정수여야 합니다.",
+        )
+
+    row = query_one(
+        """
+        SELECT
+            i.inquiry_id,
+            i.user_id,
+            COALESCE(u.login_id, '') AS username,
+            COALESCE(u.nickname, u.login_id, '') AS nickname,
+            i.category,
+            i.title,
+            i.content,
+            i.answer,
+            i.admin_id,
+            i.inquiry_status_id,
+            COALESCE(s.status_name, '답변 대기') AS status_name,
+            i.created_at,
+            i.answered_at
+        FROM inquiries i
+        LEFT JOIN users u ON i.user_id = u.user_id
+        LEFT JOIN inquiry_status s ON i.inquiry_status_id = s.inquiry_status_id
+        WHERE i.inquiry_id = %s
+        """,
+        (inquiry_id,),
+    )
+    if row is None:
+        raise HTTPException(
+            status_code=404,
+            detail="해당 문의를 찾을 수 없습니다.",
+        )
+
+    created_at = row.get("created_at")
+    answered_at = row.get("answered_at")
+    return {
+        "ok": True,
+        "id": int(row["inquiry_id"]),
+        "inquiry_id": int(row["inquiry_id"]),
+        "user_id": int(row["user_id"]),
+        "username": row.get("username") or "",
+        "nickname": row.get("nickname") or "",
+        "category": row.get("category") or "",
+        "title": row.get("title") or "",
+        "content": row.get("content") or "",
+        "answer": row.get("answer") or "",
+        "admin_id": int(row["admin_id"]) if row.get("admin_id") is not None else None,
+        "inquiry_status_id": int(row.get("inquiry_status_id") or 1),
+        "status_name": row.get("status_name") or "답변 대기",
+        "created_at": (
+            created_at.isoformat(sep=" ", timespec="seconds")
+            if hasattr(created_at, "isoformat")
+            else str(created_at or "")
+        ),
+        "answered_at": (
+            answered_at.isoformat(sep=" ", timespec="seconds")
+            if hasattr(answered_at, "isoformat") and answered_at is not None
+            else ""
+        ),
+    }
 
 
 @router.post("/inquiries/{inquiry_id}/answer", summary="1:1 문의 답변 등록/수정")
@@ -385,6 +470,46 @@ def answer_inquiry(inquiry_id: int, body: InquiryAnswerRequest, request: Request
         "answer": answer_text,
         "inquiry_status_id": 2,
         "status_name": "답변 완료",
+    }
+
+
+@router.delete("/inquiries/{inquiry_id}", summary="1:1 문의 삭제")
+def delete_admin_inquiry(inquiry_id: int, request: Request):
+    require_admin(request)
+
+    if inquiry_id < 1:
+        raise HTTPException(
+            status_code=400,
+            detail="문의 ID는 1 이상의 정수여야 합니다.",
+        )
+
+    existing = query_one(
+        "SELECT inquiry_id FROM inquiries WHERE inquiry_id = %s",
+        (inquiry_id,),
+    )
+    if existing is None:
+        raise HTTPException(
+            status_code=404,
+            detail="해당 문의를 찾을 수 없습니다.",
+        )
+
+    with get_db_connection() as conn:
+        try:
+            with conn.cursor() as cursor:
+                cursor.execute(
+                    "DELETE FROM inquiries WHERE inquiry_id = %s",
+                    (inquiry_id,),
+                )
+            conn.commit()
+        except Exception:
+            conn.rollback()
+            raise
+
+    return {
+        "ok": True,
+        "id": inquiry_id,
+        "inquiry_id": inquiry_id,
+        "deleted": True,
     }
 
 class UserStatusUpdateRequest(BaseModel):
@@ -538,6 +663,122 @@ def create_admin_notice(body: NoticeCreateRequest, request: Request):
         "id": notice_id,
         "notice_id": notice_id,
         "user_id": admin_id,
+        "title": title,
+        "content": content,
+    }
+
+
+@router.get("/notices/{notice_id}", summary="공지사항 단건 조회")
+def get_admin_notice(notice_id: int, request: Request):
+    require_admin(request)
+
+    if notice_id < 1:
+        raise HTTPException(
+            status_code=400,
+            detail="공지 ID는 1 이상의 정수여야 합니다.",
+        )
+
+    row = query_one(
+        """
+        SELECT
+            notice_id,
+            user_id,
+            title,
+            content,
+            view_count,
+            created_at,
+            updated_at
+        FROM notices
+        WHERE notice_id = %s
+        """,
+        (notice_id,),
+    )
+    if row is None:
+        raise HTTPException(
+            status_code=404,
+            detail="해당 공지사항을 찾을 수 없습니다.",
+        )
+
+    created_at = row.get("created_at")
+    updated_at = row.get("updated_at")
+    return {
+        "ok": True,
+        "id": int(row["notice_id"]),
+        "notice_id": int(row["notice_id"]),
+        "user_id": int(row["user_id"]),
+        "title": row.get("title") or "",
+        "content": row.get("content") or "",
+        "view_count": int(row.get("view_count") or 0),
+        "created_at": (
+            created_at.isoformat(sep=" ", timespec="seconds")
+            if hasattr(created_at, "isoformat")
+            else str(created_at or "")
+        ),
+        "updated_at": (
+            updated_at.isoformat(sep=" ", timespec="seconds")
+            if hasattr(updated_at, "isoformat") and updated_at is not None
+            else ""
+        ),
+    }
+
+
+@router.put("/notices/{notice_id}", summary="공지사항 수정")
+def update_admin_notice(notice_id: int, body: NoticeCreateRequest, request: Request):
+    require_admin(request)
+
+    if notice_id < 1:
+        raise HTTPException(
+            status_code=400,
+            detail="공지 ID는 1 이상의 정수여야 합니다.",
+        )
+
+    title = (body.title or "").strip()
+    content = (body.content or "").strip()
+
+    if not title or len(title) > 255:
+        raise HTTPException(
+            status_code=422,
+            detail="공지 제목은 1자 이상 255자 이하로 입력해 주세요.",
+        )
+    if not content or len(content) > 20000:
+        raise HTTPException(
+            status_code=422,
+            detail="공지 내용은 1자 이상 20000자 이하로 입력해 주세요.",
+        )
+
+    existing = query_one(
+        "SELECT notice_id FROM notices WHERE notice_id = %s",
+        (notice_id,),
+    )
+    if existing is None:
+        raise HTTPException(
+            status_code=404,
+            detail="해당 공지사항을 찾을 수 없습니다.",
+        )
+
+    with get_db_connection() as conn:
+        try:
+            with conn.cursor() as cursor:
+                cursor.execute(
+                    """
+                    UPDATE notices
+                    SET
+                        title = %s,
+                        content = %s,
+                        updated_at = CURRENT_TIMESTAMP()
+                    WHERE notice_id = %s
+                    """,
+                    (title, content, notice_id),
+                )
+            conn.commit()
+        except Exception:
+            conn.rollback()
+            raise
+
+    return {
+        "ok": True,
+        "id": notice_id,
+        "notice_id": notice_id,
         "title": title,
         "content": content,
     }
@@ -807,6 +1048,20 @@ def delete_admin_movie(movie_id: int, request: Request):
         except Exception:
             conn.rollback()
             raise
+
+    posters_dir = Path(BASE_DIR) / "static" / "uploads" / "posters"
+    for ext in ("jpg", "jpeg", "png", "webp", "gif"):
+        poster_file = posters_dir / f"movie_{movie_id}.{ext}"
+        try:
+            if poster_file.is_file():
+                poster_file.unlink()
+        except OSError:
+            pass
+    try:
+        from backend.routers import catalog
+        catalog._artwork_cache.pop(str(movie_id), None)
+    except Exception:
+        pass
 
     return {
         "ok": True,

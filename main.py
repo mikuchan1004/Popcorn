@@ -7,7 +7,7 @@ POPCORN 메인 실행 파일 (FastAPI + Jinja2)
 담당 파일을 열어 작업하는 것이 훨씬 편하고 안전합니다!
 """
 from fastapi import FastAPI, HTTPException, Request
-from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
+from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 
 from backend.config import ALLOW_ADMIN_DEV, APP_TITLE, APP_VERSION, SERVER_HOST, SERVER_PORT
@@ -40,6 +40,18 @@ def home():
 @app.get("/test", include_in_schema=False)
 def review_tool():
     return RedirectResponse("/assets/test.html")
+
+
+@app.get("/sw.js", include_in_schema=False)
+def unregister_service_worker():
+    return Response(
+        content=(
+            "self.addEventListener('install', () => self.skipWaiting());\n"
+            "self.addEventListener('activate', (e) => e.waitUntil(self.registration.unregister()));\n"
+        ),
+        media_type="application/javascript",
+        headers={"Cache-Control": "no-store"},
+    )
 
 
 @app.get("/assets/{name}.html", response_class=HTMLResponse, include_in_schema=False)
